@@ -29,24 +29,14 @@ class DSLTest < Minitest::Test
   # ── verb methods ──────────────────────────────────────────────────────
 
   def test_verb_sets_operation
-    captured_verb = nil
-    captured_summary = nil
+    captured = nil
     @klass.path '/blogs' do
       post 'Create blog' do
-        captured_verb = begin
-          metadata[:operation][:verb]
-        rescue StandardError
-          nil
-        end
-        captured_summary = begin
-          metadata[:operation][:summary]
-        rescue StandardError
-          nil
-        end
+        captured = metadata[:operation].dup
       end
     end
-    # The verb and summary should be set in the operation context
-    # We verify via the metadata accessor in the block
+    assert_equal :post, captured[:verb]
+    assert_equal 'Create blog', captured[:summary]
   end
 
   # ── operationId, tags, security ───────────────────────────────────────
@@ -173,11 +163,9 @@ class DSLTest < Minitest::Test
   # ── metadata access ───────────────────────────────────────────────────
 
   def test_metadata_access_for_custom_extensions
-    captured_metadata = nil
     @klass.path '/blogs' do
       get 'List' do
         metadata[:operation]['x-public-docs'] = true
-        captured_metadata = metadata
         response '200', 'OK' do
           run_test!
         end
@@ -186,6 +174,24 @@ class DSLTest < Minitest::Test
 
     definitions = @klass.instance_variable_get(:@_miniswag_test_definitions)
     assert_equal true, definitions.first[:operation]['x-public-docs']
+  end
+
+  # ── unique test names ─────────────────────────────────────────────────
+
+  def test_duplicate_run_test_names_get_unique_suffixes
+    @klass.path '/blogs' do
+      get 'List' do
+        response 200, 'OK' do
+          run_test!
+        end
+        response 200, 'OK' do
+          run_test!
+        end
+      end
+    end
+
+    generated = @klass.instance_methods(false).grep(/^test_get_blogs_200/)
+    assert_equal 2, generated.size, 'Both run_test! blocks should define a test method'
   end
 
   # ── registration ──────────────────────────────────────────────────────

@@ -141,6 +141,31 @@ class OpenapiGeneratorTest < Minitest::Test
     refute response.key?('schema')
   end
 
+  # ── Schema without produces defaults to application/json ───────────────
+
+  def test_schema_without_produces_defaults_to_json
+    register_test_class_with_definitions([
+                                           {
+                                             path_item: { template: '/blogs' },
+                                             operation: { verb: :get, summary: 'List', parameters: [] },
+                                             response: { code: '200', description: 'Success',
+                                                         schema: { type: :string } },
+                                             openapi_spec: nil
+                                           }
+                                         ])
+
+    generator = Miniswag::OpenapiGenerator.new
+    generator.generate!
+
+    file_path = File.join(@tmpdir, 'v1/openapi.json')
+    doc = JSON.parse(File.read(file_path))
+    response = doc['paths']['/blogs']['get']['responses']['200']
+    content = response['content']
+    assert content.key?('application/json'), 'Schema should land under a default media type'
+    assert_equal({ 'type' => 'string' }, content['application/json']['schema'])
+    refute response.key?('schema')
+  end
+
   # ── document: false is skipped ────────────────────────────────────────
 
   def test_skips_document_false

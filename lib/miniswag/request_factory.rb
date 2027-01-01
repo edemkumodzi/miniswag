@@ -4,12 +4,14 @@ require 'active_support'
 require 'active_support/core_ext/hash/slice'
 require 'active_support/core_ext/hash/conversions'
 require 'json'
-require 'cgi'
+begin
+  require 'cgi/escape' # Ruby 4.0 removed the full CGI library; this is the replacement
+rescue LoadError
+  require 'cgi'
+end
 
 module Miniswag
   class RequestFactory
-    attr_accessor :metadata, :params, :headers
-
     def initialize(metadata, params = {}, headers = {}, config = Miniswag.config)
       @config = config
       @metadata = metadata
@@ -18,12 +20,12 @@ module Miniswag
     end
 
     def build_request
-      openapi_spec = @config.get_openapi_spec(metadata[:openapi_spec])
-      parameters = expand_parameters(metadata, openapi_spec)
+      openapi_spec = @config.get_openapi_spec(@metadata[:openapi_spec])
+      parameters = expand_parameters(@metadata, openapi_spec)
       {}.tap do |request|
-        add_verb(request, metadata)
-        add_path(request, metadata, openapi_spec, parameters)
-        add_headers(request, metadata, openapi_spec, parameters)
+        add_verb(request, @metadata)
+        add_path(request, @metadata, openapi_spec, parameters)
+        add_headers(request, @metadata, openapi_spec, parameters)
         add_payload(request, parameters)
       end
     end
@@ -100,7 +102,6 @@ module Miniswag
     def build_query_string_part(param, value, _openapi_spec)
       name = param[:name]
       escaped_name = CGI.escape(name.to_s)
-      return unless param[:schema]
 
       style = param[:style]&.to_sym || :form
       explode = param[:explode].nil? || param[:explode]

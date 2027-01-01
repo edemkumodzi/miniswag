@@ -9,12 +9,12 @@ module Miniswag
   class TestCase < ActionDispatch::IntegrationTest
     extend DSL
 
-    class << self
-      # Returns all test definitions registered via run_test! for OpenAPI generation
-      def miniswag_test_definitions
-        @_miniswag_test_definitions || []
-      end
+    # Minitest may not have been loaded yet when miniswag itself was
+    # required (e.g. at app boot); register the spec-generation plugin now
+    # that the test stack is up.
+    Miniswag.register_minitest_plugin!
 
+    class << self
       # Ensure subclasses get their own context stack and definitions
       def inherited(subclass)
         super

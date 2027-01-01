@@ -8,6 +8,10 @@ module Minitest
   # Set MINISWAG_DRY_RUN=1 to skip generation.
   def self.plugin_miniswag_init(options)
     return if ENV['MINISWAG_DRY_RUN'] == '1'
+    # Minitest 5 may auto-load this plugin while we also register it
+    # explicitly, so init can run more than once per process.
+    return if reporter.respond_to?(:reporters) &&
+              reporter.reporters.any? { |r| r.is_a?(Miniswag::Reporter) }
 
     reporter << Miniswag::Reporter.new(options[:io], options)
   end

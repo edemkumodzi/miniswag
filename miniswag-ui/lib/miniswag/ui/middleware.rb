@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'rack/static'
+
 module Miniswag
   module Ui
     class Middleware < Rack::Static

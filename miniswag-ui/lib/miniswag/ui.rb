@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require 'miniswag/ui/configuration'
-require 'miniswag/ui/engine'
+require 'miniswag/ui/engine' if defined?(Rails::Engine)
 
 module Miniswag
   module Ui

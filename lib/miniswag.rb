@@ -32,5 +32,19 @@ module Miniswag
     def registered_test_classes
       @registered_test_classes ||= []
     end
+
+    # Register the Minitest plugin that regenerates OpenAPI specs after test
+    # runs. Minitest 6 no longer auto-loads plugins from installed gems
+    # (Minitest 5 does), so we register it explicitly. If Minitest is not
+    # loaded yet when miniswag is required, Miniswag::TestCase registers it
+    # once the test stack is up.
+    def register_minitest_plugin!
+      return unless defined?(Minitest) && Minitest.respond_to?(:register_plugin)
+
+      require 'minitest/miniswag_plugin'
+      Minitest.register_plugin('miniswag') unless Minitest.extensions.include?('miniswag')
+    end
   end
 end
+
+Miniswag.register_minitest_plugin!

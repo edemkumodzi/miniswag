@@ -75,6 +75,9 @@ module Miniswag
 
     def upgrade_response_produces!(openapi_spec, metadata)
       mime_list = Array(metadata[:operation][:produces] || openapi_spec[:produces])
+      # Without a declared media type the schema would be dropped on the
+      # floor below; application/json is the OpenAPI default.
+      mime_list = ['application/json'] if mime_list.empty?
       target_node = metadata[:response]
       upgrade_content!(mime_list, target_node)
       metadata[:response].delete(:schema)

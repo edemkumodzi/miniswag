@@ -14,11 +14,13 @@ module Miniswag
 
       def call(env)
         path = env['PATH_INFO']
-        # Sanitize the filename for directory traversal by expanding, and ensuring
-        # it starts with the root directory.
-        openapi_root = @config.resolve_openapi_root(env)
+        # Sanitize the filename for directory traversal by expanding, and
+        # ensuring it stays inside the root directory. The trailing separator
+        # keeps sibling directories (e.g. /app/openapi_secret when the root
+        # is /app/openapi) from passing the prefix check.
+        openapi_root = File.expand_path(@config.resolve_openapi_root(env).to_s)
         filename = File.expand_path(File.join(openapi_root, path))
-        return @app.call(env) unless filename.start_with?(openapi_root.to_s)
+        return @app.call(env) unless filename.start_with?("#{openapi_root}#{File::SEPARATOR}")
 
         if env['REQUEST_METHOD'] == 'GET' && File.file?(filename)
           openapi = parse_file(filename)

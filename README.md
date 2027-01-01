@@ -110,6 +110,14 @@ rake miniswag:swaggerize
 
 This runs your tests and writes the resulting OpenAPI files to `openapi_root`.
 
+Specs are also regenerated automatically after every green test run — no
+rake task needed. Set `MINISWAG_DRY_RUN=1` in the environment (or pass
+`--no-miniswag`) to skip generation.
+
+Note: generation happens per process, from the test classes that process
+loaded. If you run your suite in parallel (e.g. `minitest-parallel`),
+generate specs from a single-process run.
+
 ## DSL Reference
 
 The DSL mirrors rswag closely. Key differences from rswag are noted below.
@@ -206,11 +214,17 @@ end
 
 ### Metadata (custom extensions)
 
+Extensions are set on the operation, so use `metadata` inside the verb block:
+
 ```ruby
-response 200, "success" do
-  metadata[:operation] ||= {}
-  metadata[:operation]["x-public-docs"] = true
-  run_test!
+path "/resources" do
+  get "List resources" do
+    metadata[:operation]["x-public-docs"] = true
+
+    response 200, "success" do
+      run_test!
+    end
+  end
 end
 ```
 
@@ -236,11 +250,12 @@ Miniswag.configure do |config|
   # Required — spec definitions (supports multiple files)
   config.openapi_specs = { "v1.yaml" => { openapi: "3.0.1", info: { ... } } }
 
-  # Optional — output format (:json or :yaml, default :yaml)
-  config.openapi_format = :yaml
+  # Optional — output format (:json or :yaml, default :json)
+  config.openapi_format = :json
 
-  # Optional — strict schema validation (rejects additional properties)
-  config.openapi_strict_schema_validation = false
+  # Optional — strict schema validation of response bodies
+  config.openapi_all_properties_required = false   # treat all properties as required
+  config.openapi_no_additional_properties = false  # reject unknown properties
 end
 ```
 
@@ -248,7 +263,7 @@ end
 
 - Ruby >= 3.1
 - Rails >= 7.0, < 9.0
-- Minitest ~> 5.0
+- Minitest >= 5.0, < 7.0 (including Minitest 6, shipped with Ruby 4.1)
 
 ## License
 

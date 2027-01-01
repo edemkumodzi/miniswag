@@ -25,6 +25,12 @@ module Miniswag
       @_miniswag_openapi_spec_name = name
     end
 
+    # Returns all test definitions registered via run_test! on this class,
+    # for OpenAPI generation.
+    def miniswag_test_definitions
+      @_miniswag_test_definitions || []
+    end
+
     # ── Path block ──────────────────────────────────────────────────────
 
     def path(template, &block)
@@ -175,6 +181,15 @@ module Miniswag
                   .gsub(/_+/, '_')
                   .downcase
 
+      # Two run_test! blocks for the same path/verb/code would otherwise
+      # redefine the same method and silently drop one of the tests.
+      base_name = test_name
+      suffix = 1
+      while method_defined?(test_name)
+        suffix += 1
+        test_name = "#{base_name}_#{suffix}"
+      end
+
       # Build full metadata hash (mirrors rswag's metadata structure)
       full_metadata = {
         path_item: path_item,
@@ -269,11 +284,7 @@ module Miniswag
       when Array
         obj.map { |v| deep_dup(v) }
       else
-        begin
-          obj.dup
-        rescue TypeError
-          obj
-        end
+        obj.dup
       end
     end
   end

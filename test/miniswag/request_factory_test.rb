@@ -60,6 +60,12 @@ class RequestFactoryTest < Minitest::Test
     assert_equal '/blogs?q1=foo&q2=bar', request[:path]
   end
 
+  def test_query_parameter_without_schema
+    @metadata[:operation][:parameters] = [{ name: 'q', in: :query }]
+    request = build_request('q' => 'foo bar')
+    assert_equal '/blogs?q=foo+bar', request[:path]
+  end
+
   def test_query_parameters_boolean_false
     @metadata[:operation][:parameters] = [
       { name: 'active', in: :query, schema: { type: :boolean } }
