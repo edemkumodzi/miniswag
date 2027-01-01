@@ -19,3 +19,5 @@
 - Keep Basic Auth credentials out of Swagger UI's HTML. Rotate credentials
   that may have been served by earlier versions. The generated UI now requests
   the default JSON specification.
+- Basic Auth now protects every specification served by `miniswag-api`, on any
+  host or port, including those not listed in the UI.

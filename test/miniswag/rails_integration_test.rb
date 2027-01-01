@@ -39,6 +39,7 @@ class RailsIntegrationTest < Minitest::Test
           mount Miniswag::Ui::Engine => '/api-docs', as: :shared_ui
           mount Miniswag::Api::Engine => '/api-docs'
           mount Miniswag::Api::Engine => '/specs', as: :separate_api
+          mount Miniswag::Api::Engine => '/absolute', as: :absolute_api
           get '/pets/:id', to: ->(env) { [200, { 'content-type' => 'application/json' }, ['{"id":7}']] }
           get '/v1/status', to: ->(env) { [200, {}, ['ok']] }
         end
@@ -54,6 +55,7 @@ class RailsIntegrationTest < Minitest::Test
           c.basic_auth_enabled = true
           c.basic_auth_credentials 'reader', 'private-password'
           c.openapi_endpoint '/specs/v1/openapi.json', 'Separate API'
+          c.openapi_endpoint 'https://docs.example.com/absolute/v1/openapi.json', 'Absolute URL'
           c.openapi_endpoint 'http://remote.example/v1/openapi.json', 'Remote'
           c.openapi_endpoint 'http://www.example.com:8090/v1/openapi.json', 'Other port'
           c.openapi_endpoint 'http://www.example.com/local/openapi.json', 'Local'
@@ -97,6 +99,14 @@ class RailsIntegrationTest < Minitest::Test
             assert_response :unauthorized
             get '/specs/v1/openapi.json', headers: auth
             assert_response :success
+            %w[https://docs.example.com https://docs.example.com:12345 http://docs.example.com http://10.0.0.5].each do |origin|
+              get "#{origin}/absolute/v1/openapi.json"
+              assert_response :unauthorized
+              get "#{origin}/absolute/v1/openapi.json", headers: auth
+              assert_response :success
+            end
+            host! 'www.example.com'
+            https! false
             get '/v1/status'
             assert_response :success
             get '/local/openapi.json'
