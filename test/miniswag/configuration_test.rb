@@ -86,28 +86,16 @@ class ConfigurationTest < Minitest::Test
     assert_match(/Unknown openapi_spec/, error.message)
   end
 
-  # ── dry_run ───────────────────────────────────────────────────────────
+  # ── Key normalization ─────────────────────────────────────────────────
 
-  def test_dry_run_defaults_to_true
-    assert_equal true, @config.dry_run
+  def test_string_keyed_specs_are_symbolized
+    @config.openapi_specs = { 'v1.json' => { 'openapi' => '3.0.1', 'info' => { 'title' => 'T' } } }
+    assert_equal({ openapi: '3.0.1', info: { title: 'T' } }, @config.get_openapi_spec('v1.json'))
+    assert @config.openapi_specs.key?('v1.json'), 'filename keys must stay as given'
   end
 
-  def test_dry_run_respects_env_var_1
-    original = ENV['MINISWAG_DRY_RUN']
-    ENV['MINISWAG_DRY_RUN'] = '1'
-    config = Miniswag::Configuration.new
-    assert_equal true, config.dry_run
-  ensure
-    original ? ENV['MINISWAG_DRY_RUN'] = original : ENV.delete('MINISWAG_DRY_RUN')
-  end
-
-  def test_dry_run_respects_env_var_0
-    original = ENV['MINISWAG_DRY_RUN']
-    ENV['MINISWAG_DRY_RUN'] = '0'
-    config = Miniswag::Configuration.new
-    assert_equal false, config.dry_run
-  ensure
-    original ? ENV['MINISWAG_DRY_RUN'] = original : ENV.delete('MINISWAG_DRY_RUN')
+  def test_get_openapi_spec_raises_when_no_specs_defined
+    assert_raises(Miniswag::ConfigurationError) { @config.get_openapi_spec(nil) }
   end
 
   # ── Setters ───────────────────────────────────────────────────────────

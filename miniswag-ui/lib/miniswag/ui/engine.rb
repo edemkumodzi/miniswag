@@ -9,7 +9,7 @@ module Miniswag
       isolate_namespace Miniswag::Ui
 
       initializer 'miniswag-ui.initialize' do |app|
-        middleware.use Miniswag::Ui::Middleware, Miniswag::Ui.config
+        app.middleware.use Miniswag::Ui::Middleware, Miniswag::Ui.config
 
         if Miniswag::Ui.config.basic_auth_enabled
           c = Miniswag::Ui.config

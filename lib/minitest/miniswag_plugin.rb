@@ -4,8 +4,8 @@ require 'minitest'
 
 module Minitest
   # Minitest plugin that triggers OpenAPI generation after the test suite.
-  # Always active — generates specs after every green test run.
-  # Set MINISWAG_DRY_RUN=1 to skip generation.
+  # Generates specs after every green test run.
+  # Pass --no-miniswag (or set MINISWAG_DRY_RUN=1) to skip generation.
   def self.plugin_miniswag_init(options)
     return if ENV['MINISWAG_DRY_RUN'] == '1'
 

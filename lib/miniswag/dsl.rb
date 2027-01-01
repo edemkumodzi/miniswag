@@ -2,6 +2,7 @@
 
 require 'active_support'
 require 'active_support/core_ext/hash/deep_merge'
+require 'active_support/core_ext/object/deep_dup'
 
 module Miniswag
   # Class-level DSL methods that mirror rswag's ExampleGroupHelpers.
@@ -15,9 +16,24 @@ module Miniswag
   # a context stack so nested blocks see their parent metadata.
   module DSL
     def self.extended(base)
-      base.instance_variable_set(:@_miniswag_context_stack, [])
-      base.instance_variable_set(:@_miniswag_test_definitions, [])
-      base.instance_variable_set(:@_miniswag_openapi_spec_name, nil)
+      init_miniswag_state(base)
+    end
+
+    # All test definitions registered via run_test! on this class.
+    def miniswag_test_definitions
+      @_miniswag_test_definitions || []
+    end
+
+    # Ensure subclasses get their own context stack and definitions.
+    def inherited(subclass)
+      super
+      init_miniswag_state(subclass)
+    end
+
+    def self.init_miniswag_state(klass)
+      klass.instance_variable_set(:@_miniswag_context_stack, [])
+      klass.instance_variable_set(:@_miniswag_test_definitions, [])
+      klass.instance_variable_set(:@_miniswag_openapi_spec_name, nil)
     end
 
     # Set which openapi spec file this test class targets (e.g. "admin.yaml")
@@ -69,6 +85,7 @@ module Miniswag
     # ── Parameters ──────────────────────────────────────────────────────
 
     def parameter(attributes)
+      attributes = attributes.dup
       attributes[:required] = true if attributes[:in] && attributes[:in].to_sym == :path
       scope = current_scope
       if scope == :operation
@@ -151,16 +168,16 @@ module Miniswag
     # Keys should match parameter names (including Authorization, path params, etc.)
     def params(&block)
       ctx = @_miniswag_context_stack.last
-      ctx[:params_block] = block if ctx
+      ctx[:params_block] = block if ctx&.key?(:params_block)
     end
 
     # ── Test generation ─────────────────────────────────────────────────
 
     def run_test!(test_description = nil, &after_block)
       # Snapshot all the accumulated metadata at this point
-      path_item = deep_dup(current_path_item)
-      operation = deep_dup(current_operation)
-      response_meta = deep_dup(current_response)
+      path_item = current_path_item.deep_dup
+      operation = current_operation.deep_dup
+      response_meta = current_response.deep_dup
       openapi_spec_name = @_miniswag_openapi_spec_name
       before_blocks = (@_miniswag_context_stack.last[:before_blocks] || []).dup
       params_block = @_miniswag_context_stack.last[:params_block]
@@ -174,6 +191,10 @@ module Miniswag
                   .gsub(/[^a-zA-Z0-9_]/, '_')
                   .gsub(/_+/, '_')
                   .downcase
+      if instance_methods(false).include?(test_name.to_sym)
+        raise ArgumentError, "Duplicate miniswag test '#{test_name}': " \
+                             'use a distinct description for each run_test!'
+      end
 
       # Build full metadata hash (mirrors rswag's metadata structure)
       full_metadata = {
@@ -238,43 +259,31 @@ module Miniswag
 
     def push_context(ctx, &block)
       @_miniswag_context_stack.push(ctx)
-      instance_exec(&block) if block
-      @_miniswag_context_stack.pop
+      begin
+        instance_exec(&block) if block
+      ensure
+        @_miniswag_context_stack.pop
+      end
     end
 
     def current_path_item
-      frame = @_miniswag_context_stack.find { |c| c[:scope] == :path }
-      frame ? frame[:path_item] : {}
+      find_frame(:path)&.dig(:path_item) || {}
     end
 
     def current_operation
-      frame = @_miniswag_context_stack.reverse.find { |c| c[:scope] == :operation }
-      frame ? frame[:operation] : {}
+      find_frame(:operation)&.dig(:operation) || {}
     end
 
     def current_response
-      frame = @_miniswag_context_stack.reverse.find { |c| c[:scope] == :response }
-      frame ? frame[:response] : {}
+      find_frame(:response)&.dig(:response) || {}
     end
 
     def current_scope
-      frame = @_miniswag_context_stack.last
-      frame ? frame[:scope] : nil
+      @_miniswag_context_stack.last&.dig(:scope)
     end
 
-    def deep_dup(obj)
-      case obj
-      when Hash
-        obj.each_with_object({}) { |(k, v), h| h[k] = deep_dup(v) }
-      when Array
-        obj.map { |v| deep_dup(v) }
-      else
-        begin
-          obj.dup
-        rescue TypeError
-          obj
-        end
-      end
+    def find_frame(scope)
+      @_miniswag_context_stack.reverse.find { |c| c[:scope] == scope }
     end
   end
 end

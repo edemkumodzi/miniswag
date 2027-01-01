@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+$LOAD_PATH.unshift File.expand_path('../miniswag-api/lib', __dir__)
+$LOAD_PATH.unshift File.expand_path('../miniswag-ui/lib', __dir__)
+
 require 'minitest/autorun'
 require 'miniswag'
 require 'miniswag/configuration'

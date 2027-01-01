@@ -3,7 +3,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title><%= title %></title>
+  <title><%= ERB::Util.html_escape(title) %></title>
   <link rel="stylesheet" type="text/css" href="./swagger-ui.css" >
   <style>
     html { box-sizing: border-box; overflow: -moz-scrollbars-vertical; overflow-y: scroll; }
@@ -17,8 +17,9 @@
 <script src="./swagger-ui-standalone-preset.js"> </script>
 <script>
 window.onload = function() {
-  var configObject = JSON.parse('<%= config_object.to_json %>');
-  var oauthConfigObject = JSON.parse('<%= oauth_config_object.to_json %>');
+  // Escape `<` so a `</script>` in a value cannot break out of this block.
+  var configObject = <%= config_object.to_json.gsub('<', '\u003c') %>;
+  var oauthConfigObject = <%= oauth_config_object.to_json.gsub('<', '\u003c') %>;
 
   // Apply defaults
   configObject.dom_id = "#swagger-ui";

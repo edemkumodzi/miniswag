@@ -32,11 +32,11 @@ module Miniswag
 
     def validate_headers!(metadata, headers)
       header_schemas = metadata[:response][:headers] || {}
-      header_schemas.keys.each do |name|
-        nullable_attribute = header_schemas.dig(name.to_s, :schema, :nullable)
-        required_attribute = header_schemas.dig(name.to_s, :required)
-        is_nullable = nullable_attribute.nil? ? false : nullable_attribute
-        is_required = required_attribute.nil? || required_attribute
+      header_schemas.each do |name, attributes|
+        # `nullable` may live under :schema or flat on the header itself
+        # (the DSL accepts both forms).
+        is_nullable = attributes.dig(:schema, :nullable) || attributes[:nullable]
+        is_required = attributes[:required].nil? || attributes[:required]
 
         if !headers.include?(name.to_s) && is_required
           raise UnexpectedResponse, "Expected response header #{name} to be present"
@@ -62,12 +62,22 @@ module Miniswag
         noAdditionalProperties: metadata.fetch(:openapi_no_additional_properties,
                                                @config.openapi_no_additional_properties)
       }
-      errors = JSON::Validator.fully_validate(validation_schema, body, validation_options)
+      begin
+        errors = JSON::Validator.fully_validate(validation_schema, body, validation_options)
+      rescue JSON::ParserError
+        raise UnexpectedResponse, "Expected response body to be valid JSON\nResponse body: #{body}"
+      end
       return unless errors.any?
 
       raise UnexpectedResponse,
             "Expected response body to match schema: #{errors.join("\n")}\n" \
-            "Response body: #{JSON.pretty_generate(JSON.parse(body))}"
+            "Response body: #{format_body(body)}"
+    end
+
+    def format_body(body)
+      JSON.pretty_generate(JSON.parse(body))
+    rescue JSON::ParserError
+      body
     end
   end
 

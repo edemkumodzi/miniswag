@@ -5,6 +5,7 @@ require 'active_support/core_ext/hash/slice'
 require 'active_support/core_ext/hash/conversions'
 require 'json'
 require 'cgi'
+require 'uri'
 
 module Miniswag
   class RequestFactory
@@ -92,15 +93,16 @@ module Miniswag
         end
         parameters.select { |p| p[:in] == :query && @params.key?(p[:name].to_s) }.each_with_index do |p, i|
           path_template.concat(i.zero? ? '?' : '&')
-          path_template.concat(build_query_string_part(p, @params.fetch(p[:name].to_s), openapi_spec))
+          path_template.concat(build_query_string_part(p, @params.fetch(p[:name].to_s)))
         end
       end
     end
 
-    def build_query_string_part(param, value, _openapi_spec)
+    def build_query_string_part(param, value)
       name = param[:name]
       escaped_name = CGI.escape(name.to_s)
-      return unless param[:schema]
+      # No schema: treat as a primitive.
+      return "#{escaped_name}=#{CGI.escape(value.to_s)}" unless param[:schema]
 
       style = param[:style]&.to_sym || :form
       explode = param[:explode].nil? || param[:explode]
@@ -113,6 +115,8 @@ module Miniswag
           return value.to_query if explode
 
           "#{escaped_name}=" + value.to_a.flatten.map { |v| CGI.escape(v.to_s) }.join(',')
+        else
+          raise ArgumentError, "Unsupported query style #{style.inspect} for object parameter '#{name}'"
         end
       when :array
         case explode
@@ -123,6 +127,9 @@ module Miniswag
                       when :form then ','
                       when :spaceDelimited then '%20'
                       when :pipeDelimited then '|'
+                      else
+                        raise ArgumentError,
+                              "Unsupported query style #{style.inspect} for array parameter '#{name}'"
                       end
           "#{escaped_name}=" + value.to_a.flatten.map { |v| CGI.escape(v.to_s) }.join(separator)
         end
@@ -134,7 +141,16 @@ module Miniswag
     def add_headers(request, metadata, openapi_spec, parameters)
       tuples = parameters
                .select { |p| p[:in] == :header }
-               .map { |p| [p[:name], @params.fetch(p[:name].to_s, @headers.fetch(p[:name].to_s, '')).to_s] }
+               .filter_map do |p|
+                 value = @params[p[:name].to_s] || @headers[p[:name].to_s]
+                 if value.nil?
+                   raise ArgumentError,
+                         "`#{p[:name]}` header parameter is required but not provided in params" if p[:required]
+
+                   next
+                 end
+                 [p[:name], value.to_s]
+               end
 
       produces = metadata[:operation][:produces] || openapi_spec[:produces]
       if produces
@@ -170,9 +186,11 @@ module Miniswag
       content_type = request[:headers]['CONTENT_TYPE']
       return if content_type.nil?
 
-      request[:payload] = if ['application/x-www-form-urlencoded', 'multipart/form-data'].include?(content_type)
+      # Ignore parameters such as `; charset=utf-8`.
+      media_type = content_type.split(';').first.strip.downcase
+      request[:payload] = if ['application/x-www-form-urlencoded', 'multipart/form-data'].include?(media_type)
                             build_form_payload(parameters)
-                          elsif %r{\Aapplication/([0-9A-Za-z._-]+\+json\z|json\z)}.match?(content_type)
+                          elsif %r{\Aapplication/([0-9a-z._-]+\+json|json)\z}.match?(media_type)
                             build_json_payload(parameters)
                           else
                             build_raw_payload(parameters)
@@ -182,7 +200,12 @@ module Miniswag
     def build_form_payload(parameters)
       tuples = parameters
                .select { |p| p[:in] == :formData }
-               .map { |p| [p[:name], @params.fetch(p[:name].to_s)] }
+               .map do |p|
+                 value = @params.fetch(p[:name].to_s) do
+                   raise MissingParameterError, p[:name]
+                 end
+                 [p[:name], value]
+               end
       Hash[tuples]
     end
 

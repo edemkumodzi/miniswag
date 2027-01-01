@@ -293,4 +293,22 @@ class ResponseValidatorTest < Minitest::Test
     response.body = '{"text":"hello","number":3,"extra":"val"}'
     assert_raises(Miniswag::UnexpectedResponse) { @validator.validate!(@metadata, response) }
   end
+
+  # ── Regression: flat header `nullable:` (README form) ─────────────────
+
+  def test_flat_nullable_header_with_nil_value_passes
+    @metadata[:response][:headers]['X-Flat'] = { type: :string, nullable: true }
+    response = valid_response
+    response.headers['X-Flat'] = nil
+    @validator.validate!(@metadata, response)
+  end
+
+  # ── Regression: non-JSON body reports UnexpectedResponse ──────────────
+
+  def test_non_json_body_raises_unexpected_response
+    response = valid_response
+    response.body = '<html>oops</html>'
+    error = assert_raises(Miniswag::UnexpectedResponse) { @validator.validate!(@metadata, response) }
+    assert_includes error.message, '<html>oops</html>'
+  end
 end

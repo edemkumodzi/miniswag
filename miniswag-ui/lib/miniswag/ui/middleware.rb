@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require 'erb'
+require 'rack'
+
 module Miniswag
   module Ui
     class Middleware < Rack::Static
@@ -33,9 +36,10 @@ module Miniswag
       end
 
       def render_template
-        file = File.new(template_filename)
-        template = ERB.new(file.read)
-        template.result(@config.get_binding)
+        filename = template_filename
+        raise "Miniswag::Ui: no index.erb found in #{@config.template_locations.inspect}" unless filename
+
+        ERB.new(File.read(filename)).result(@config.get_binding)
       end
 
       def template_filename

@@ -442,4 +442,54 @@ class RequestFactoryTest < Minitest::Test
     request = build_request('date_time' => date_time)
     assert_equal '/blogs?date_time=2001-02-03T04%3A05%3A06-07%3A00', request[:path]
   end
+
+  # ── Regression: content-type parameters (charset) ─────────────────────
+
+  def test_json_payload_with_charset_content_type
+    @metadata[:operation][:consumes] = ['application/json; charset=utf-8']
+    @metadata[:operation][:parameters] = [
+      { name: 'comment', in: :body, schema: { type: 'object' } }
+    ]
+    request = build_request('comment' => { text: 'hello' })
+    assert_equal '{"text":"hello"}', request[:payload]
+  end
+
+  # ── Regression: query parameter without schema ────────────────────────
+
+  def test_query_parameter_without_schema
+    @metadata[:operation][:parameters] = [{ name: 'q', in: :query }]
+    request = build_request('q' => 'hi')
+    assert_equal '/blogs?q=hi', request[:path]
+  end
+
+  def test_query_label_style_array_unexploded_raises
+    @metadata[:operation][:parameters] = [
+      { name: 'id', in: :query, style: :label, explode: false, schema: { type: :array } }
+    ]
+    assert_raises(ArgumentError) { build_request('id' => [1, 2]) }
+  end
+
+  # ── Regression: frozen path template (Ruby 4.1 Symbol#to_s is frozen) ──
+
+  def test_frozen_path_template
+    @metadata[:path_item][:template] = '/blogs/{id}'.freeze
+    @metadata[:operation][:parameters] = [{ name: 'id', in: :path, type: :integer }]
+    request = build_request('id' => 7)
+    assert_equal '/blogs/7', request[:path]
+  end
+
+  # ── Regression: missing required / form parameters ────────────────────
+
+  def test_missing_required_header_raises
+    @metadata[:operation][:parameters] = [
+      { name: 'Api-Key', in: :header, schema: { type: :string }, required: true }
+    ]
+    assert_raises(ArgumentError) { build_request }
+  end
+
+  def test_missing_form_parameter_raises_missing_parameter_error
+    @metadata[:operation][:consumes] = ['application/x-www-form-urlencoded']
+    @metadata[:operation][:parameters] = [{ name: 'f1', in: :formData, schema: { type: :string } }]
+    assert_raises(Miniswag::MissingParameterError) { build_request }
+  end
 end

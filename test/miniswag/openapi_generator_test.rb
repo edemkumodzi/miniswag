@@ -487,4 +487,47 @@ class OpenapiGeneratorTest < Minitest::Test
     header = doc['paths']['/blogs']['get']['responses']['200']['headers']['X-Custom']
     assert header.key?('schema')
   end
+
+  # ── Regression: generate! is repeatable and non-mutating ──────────────
+
+  def test_generate_twice_produces_identical_output_without_mutating_inputs
+    definitions = [
+      {
+        path_item: { template: '/blogs' },
+        operation: { verb: :get, summary: 'List blogs', parameters: [] },
+        response: { code: '200', description: 'Success',
+                    schema: { type: :object, properties: { name: { type: :string } } } },
+        openapi_spec: nil
+      }
+    ]
+    register_test_class_with_definitions(definitions)
+    spec_before = Marshal.load(Marshal.dump(@config.openapi_specs))
+
+    generator = Miniswag::OpenapiGenerator.new
+    generator.generate!
+    first = File.read(File.join(@tmpdir, 'v1/openapi.json'))
+    generator.generate!
+    second = File.read(File.join(@tmpdir, 'v1/openapi.json'))
+
+    assert_equal first, second
+    assert_equal spec_before, @config.openapi_specs, 'config specs must not be mutated'
+    assert definitions.first[:response].key?(:schema), 'stored definitions must not be mutated'
+  end
+
+  def test_response_schema_preserved_without_produces
+    register_test_class_with_definitions([
+                                            {
+                                              path_item: { template: '/blogs' },
+                                              operation: { verb: :get, summary: 'List blogs', parameters: [] },
+                                              response: { code: '200', description: 'Success',
+                                                          schema: { type: :object, properties: { name: { type: :string } } } },
+                                              openapi_spec: nil
+                                            }
+                                          ])
+
+    Miniswag::OpenapiGenerator.new.generate!
+    doc = JSON.parse(File.read(File.join(@tmpdir, 'v1/openapi.json')))
+    response = doc['paths']['/blogs']['get']['responses']['200']
+    assert response.key?('schema'), 'schema must not be dropped when no media type is declared'
+  end
 end

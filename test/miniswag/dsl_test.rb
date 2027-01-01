@@ -348,4 +348,56 @@ class DSLTest < Minitest::Test
     path_params = definitions.first[:path_item][:parameters]
     assert_equal true, path_params.first[:required]
   end
+
+  # ── Regression: context stack is restored when a block raises ─────────
+
+  def test_context_stack_popped_on_exception
+    assert_raises(RuntimeError) { @klass.path('/x') { raise 'boom' } }
+    assert_equal [], @klass.instance_variable_get(:@_miniswag_context_stack)
+  end
+
+  # ── Regression: bare `extend DSL` exposes the definitions reader ──────
+
+  def test_miniswag_test_definitions_reader
+    @klass.path '/blogs' do
+      get 'List' do
+        response '200', 'OK' do
+          run_test!
+        end
+      end
+    end
+    assert_equal 1, @klass.miniswag_test_definitions.size
+  end
+
+  # ── Regression: duplicate run_test! names are rejected ────────────────
+
+  def test_duplicate_test_name_raises
+    @klass.path '/blogs' do
+      get 'List' do
+        response '200', 'OK' do
+          run_test!
+          run_test!
+        end
+      end
+    end
+  rescue ArgumentError => e
+    assert_match(/Duplicate miniswag test/, e.message)
+  else
+    flunk 'expected ArgumentError for duplicate test name'
+  end
+
+  # ── Regression: parameter does not mutate the caller's hash ───────────
+
+  def test_parameter_does_not_mutate_caller_hash
+    attrs = { name: :id, in: :path, schema: { type: :string } }
+    @klass.path '/blogs/{id}' do
+      parameter attrs
+      get 'Get' do
+        response '200', 'OK' do
+          run_test!
+        end
+      end
+    end
+    refute attrs.key?(:required)
+  end
 end

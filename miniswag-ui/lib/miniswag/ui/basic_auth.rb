@@ -23,7 +23,7 @@ module Miniswag
       end
 
       def base_path(url)
-        url.downcase.split('/')[1]
+        url&.downcase&.split('/')&.[1]
       end
     end
   end

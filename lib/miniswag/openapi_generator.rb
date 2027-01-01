@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'active_support/core_ext/hash/deep_merge'
+require 'active_support/core_ext/object/deep_dup'
 require 'json'
 require 'yaml'
 require 'fileutils'
@@ -16,30 +17,32 @@ module Miniswag
     def generate!
       @config.validate!
 
-      # Process all registered test class metadata
+      # Work on deep copies: upgrades below mutate the documents, and the
+      # stored test definitions / global config specs must stay pristine
+      # so generate! can be called more than once in the same process.
+      docs = @config.openapi_specs.transform_values(&:deep_dup)
       Miniswag.registered_test_classes.each do |test_class|
         test_class.miniswag_test_definitions.each do |metadata|
           next if metadata[:document] == false || metadata.dig(:response, :document) == false
           next unless metadata.key?(:response)
 
-          openapi_spec = @config.get_openapi_spec(metadata[:openapi_spec])
+          spec_name = metadata[:openapi_spec] || @config.openapi_specs.keys.first
+          openapi_spec = @config.get_openapi_spec(spec_name)
           raise ConfigurationError, 'Unsupported OpenAPI version' unless doc_version(openapi_spec)&.start_with?('3')
 
+          metadata = metadata.deep_dup
           upgrade_request_type!(metadata)
-          upgrade_response_produces!(openapi_spec, metadata)
-          openapi_spec.deep_merge!(metadata_to_openapi(metadata))
+          upgrade_response_produces!(docs[spec_name], metadata)
+          docs[spec_name].deep_merge!(metadata_to_openapi(metadata))
         end
       end
 
       # Post-process and write files
-      @config.openapi_specs.each do |url_path, doc|
+      docs.each do |url_path, doc|
         parse_parameters(doc)
         file_path = File.join(@config.openapi_root, url_path)
-        dirname = File.dirname(file_path)
-        FileUtils.mkdir_p(dirname) unless File.exist?(dirname)
-        File.open(file_path, 'w') do |file|
-          file.write(pretty_generate(doc))
-        end
+        FileUtils.mkdir_p(File.dirname(file_path))
+        File.write(file_path, pretty_generate(doc))
         puts "Miniswag: OpenAPI doc generated at #{file_path}"
       end
     end
@@ -77,7 +80,9 @@ module Miniswag
       mime_list = Array(metadata[:operation][:produces] || openapi_spec[:produces])
       target_node = metadata[:response]
       upgrade_content!(mime_list, target_node)
-      metadata[:response].delete(:schema)
+      # Only drop the top-level schema once it has been moved into content;
+      # with no media types declared there is nowhere to move it to.
+      metadata[:response].delete(:schema) unless mime_list.empty?
     end
 
     def upgrade_content!(mime_list, target_node)

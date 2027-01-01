@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require 'rack'
-
 module Miniswag
   module Ui
     class Configuration
@@ -9,11 +7,19 @@ module Miniswag
       attr_accessor :basic_auth_enabled, :config_object, :oauth_config_object, :title
 
       def initialize
+        # Anchored to Rails.root when available; falling back to the
+        # process cwd (the old Rack::Directory.new('').root behaviour)
+        # made override lookup depend on when config was first touched.
+        base = if defined?(::Rails) && ::Rails.respond_to?(:root) && ::Rails.root
+                 ::Rails.root.to_s
+               else
+                 Dir.pwd
+               end
         @template_locations = [
           # preferred override location
-          "#{Rack::Directory.new('').root}/swagger/index.erb",
+          "#{base}/swagger/index.erb",
           # backwards compatible override location
-          "#{Rack::Directory.new('').root}/app/views/miniswag/ui/home/index.html.erb",
+          "#{base}/app/views/miniswag/ui/home/index.html.erb",
           # default location
           File.expand_path('index.erb', __dir__)
         ]
