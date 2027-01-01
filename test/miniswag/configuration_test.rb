@@ -86,30 +86,6 @@ class ConfigurationTest < Minitest::Test
     assert_match(/Unknown openapi_spec/, error.message)
   end
 
-  # ── dry_run ───────────────────────────────────────────────────────────
-
-  def test_dry_run_defaults_to_true
-    assert_equal true, @config.dry_run
-  end
-
-  def test_dry_run_respects_env_var_1
-    original = ENV['MINISWAG_DRY_RUN']
-    ENV['MINISWAG_DRY_RUN'] = '1'
-    config = Miniswag::Configuration.new
-    assert_equal true, config.dry_run
-  ensure
-    original ? ENV['MINISWAG_DRY_RUN'] = original : ENV.delete('MINISWAG_DRY_RUN')
-  end
-
-  def test_dry_run_respects_env_var_0
-    original = ENV['MINISWAG_DRY_RUN']
-    ENV['MINISWAG_DRY_RUN'] = '0'
-    config = Miniswag::Configuration.new
-    assert_equal false, config.dry_run
-  ensure
-    original ? ENV['MINISWAG_DRY_RUN'] = original : ENV.delete('MINISWAG_DRY_RUN')
-  end
-
   # ── Setters ───────────────────────────────────────────────────────────
 
   def test_all_properties_required_setter

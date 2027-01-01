@@ -3,8 +3,7 @@
 module Miniswag
   class Configuration
     attr_accessor :openapi_root, :openapi_specs, :openapi_format,
-                  :openapi_all_properties_required, :openapi_no_additional_properties,
-                  :dry_run
+                  :openapi_all_properties_required, :openapi_no_additional_properties
 
     def initialize
       @openapi_root = nil
@@ -12,7 +11,6 @@ module Miniswag
       @openapi_format = :json
       @openapi_all_properties_required = false
       @openapi_no_additional_properties = false
-      @dry_run = ENV.key?('MINISWAG_DRY_RUN') ? ENV['MINISWAG_DRY_RUN'] == '1' : true
     end
 
     def get_openapi_spec(name)

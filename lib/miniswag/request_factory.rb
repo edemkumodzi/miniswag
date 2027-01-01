@@ -4,7 +4,14 @@ require 'active_support'
 require 'active_support/core_ext/hash/slice'
 require 'active_support/core_ext/hash/conversions'
 require 'json'
-require 'cgi'
+require 'uri'
+
+# Ruby 4.0+ moved CGI.escape into cgi/escape; fall back to cgi on Ruby 3.x.
+begin
+  require 'cgi/escape'
+rescue LoadError
+  require 'cgi'
+end
 
 module Miniswag
   class RequestFactory
