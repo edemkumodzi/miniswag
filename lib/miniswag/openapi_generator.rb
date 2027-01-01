@@ -50,7 +50,8 @@ module Miniswag
         response = entry.fetch('response')
         code = response.delete('code').to_s
         response.delete('document')
-        normalize_response(response, operation.delete('produces') || produces)
+        configured = doc['paths'].dig(template.to_s, verb, 'responses', code, 'content')
+        normalize_response(response, operation.delete('produces') || produces, configured)
         operation['responses'] = { code => response }
         operation.delete('schemes')
         path[verb] = operation
@@ -62,14 +63,14 @@ module Miniswag
       JSON.pretty_generate(doc)
     end
 
-    def normalize_response(response, produces)
+    def normalize_response(response, produces, configured_content)
       response['headers']&.each_value { |header| normalize_parameter(header) }
       schema = response.delete('schema')
       return unless schema
 
       content = response['content'] ||= {}
       media = Array(produces)
-      media = content.keys if media.empty?
+      media = content.keys | (configured_content || {}).keys if media.empty?
       media = ['application/json'] if media.empty?
       media.each { |mime| (content[mime.to_s] ||= {})['schema'] = schema }
     end

@@ -8,8 +8,8 @@
 - Support Ruby 4.1 with JSON 3 and explicitly load the plugin on Minitest 6.
 - Preserve configured media examples, normalize request and response schemas,
   and report duplicate test names or request bodies without a media type.
-- Response schemas without `produces` use the response's own media types, or
-  `application/json`, instead of being dropped.
+- Response schemas without `produces` use the response's own or configured media
+  types, or `application/json`, instead of being dropped.
 - Support the `type:` shorthand for query parameters, including arrays and objects.
 - Omit credentials that a test does not provide, so 401 responses can be tested.
   Headers declared with `required: true` must still be provided.

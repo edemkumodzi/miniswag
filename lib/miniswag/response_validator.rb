@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'active_support/core_ext/enumerable'
+require 'active_support/core_ext/hash/keys'
 require 'active_support/core_ext/hash/slice'
 require 'json-schema'
 require 'json'
@@ -33,6 +34,7 @@ module Miniswag
     def validate_headers!(metadata, headers)
       header_schemas = metadata[:response][:headers] || {}
       header_schemas.each do |name, attributes|
+        attributes = attributes.deep_symbolize_keys
         unless headers.include?(name.to_s)
           next if attributes[:required] == false
 

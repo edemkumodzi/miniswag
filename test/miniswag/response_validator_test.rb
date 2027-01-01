@@ -315,6 +315,18 @@ class ResponseValidatorTest < Minitest::Test
     assert_raises(Miniswag::UnexpectedResponse) { @validator.validate!(@metadata, response) }
   end
 
+  def test_header_definitions_accept_string_keys
+    headers = { 'X-Count' => { 'schema' => { 'type' => 'integer', 'nullable' => true } },
+                'X-Absent' => { 'required' => false, 'schema' => { 'type' => 'string' } } }
+    @metadata[:response] = { code: 200, headers: headers }
+    response = MockResponse.new(code: '200', headers: { 'X-Count' => '3' }, body: '')
+    @validator.validate!(@metadata, response)
+    response.headers['X-Count'] = nil
+    @validator.validate!(@metadata, response)
+    response.headers['X-Count'] = 'abc'
+    assert_raises(Miniswag::UnexpectedResponse) { @validator.validate!(@metadata, response) }
+  end
+
   # ── Media types ────────────────────────────────────────────────────────
 
   def test_non_json_bodies_are_validated_as_strings

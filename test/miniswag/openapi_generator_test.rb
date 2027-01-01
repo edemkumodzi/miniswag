@@ -347,6 +347,18 @@ class OpenapiGeneratorTest < Minitest::Test
     end
   end
 
+  def test_response_schema_without_produces_uses_configured_media_types
+    @config.openapi_specs = { 'v1/openapi.json' => { openapi: '3.0.1', paths: { '/pets' => { get: { responses: {
+      '200' => { content: { 'application/xml' => { example: '<a/>' } } }
+    } } } } } }
+    register_test_class_with_definitions([{ path_item: { template: '/pets' }, operation: { verb: :get },
+                                            response: { code: 200, description: 'ok', schema: { type: :string } } }])
+    Miniswag::OpenapiGenerator.new.generate!
+    doc = JSON.parse(File.read(File.join(@tmpdir, 'v1/openapi.json')))
+    content = doc.dig('paths', '/pets', 'get', 'responses', '200', 'content')
+    assert_equal({ 'application/xml' => { 'example' => '<a/>', 'schema' => { 'type' => 'string' } } }, content)
+  end
+
   # ── Enum parameters ────────────────────────────────────────────────────
 
   def test_enum_parameters_converted
