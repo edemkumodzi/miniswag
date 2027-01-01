@@ -7,8 +7,10 @@ module Miniswag
     class Engine < ::Rails::Engine
       isolate_namespace Miniswag::Api
 
-      initializer 'miniswag-api.initialize' do |app|
-        app.middleware.use Miniswag::Api::Middleware, Miniswag::Api.config
+      initializer 'miniswag-api.initialize' do |_app|
+        # Engine middleware: Rails strips the mount prefix before this
+        # runs, so PATH_INFO is mount-relative.
+        middleware.use Miniswag::Api::Middleware, Miniswag::Api.config
       end
     end
   end

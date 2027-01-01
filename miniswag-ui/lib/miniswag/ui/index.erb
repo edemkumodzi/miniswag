@@ -17,7 +17,7 @@
 <script src="./swagger-ui-standalone-preset.js"> </script>
 <script>
 window.onload = function() {
-  // Escape `<` so a `</script>` in a value cannot break out of this block.
+  // Escape `<` so a closing script tag in a value cannot break out of this block.
   var configObject = <%= config_object.to_json.gsub('<', '\u003c') %>;
   var oauthConfigObject = <%= oauth_config_object.to_json.gsub('<', '\u003c') %>;
 

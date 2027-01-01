@@ -24,8 +24,11 @@
   hash. `miniswag_test_definitions` is now available on any class extending
   `Miniswag::DSL`.
 - `OpenapiGenerator`: `generate!` no longer mutates stored test definitions
-  or the configured specs, so it can be called repeatedly; response
-  `:schema` is preserved when no media type is declared.
+  or the configured specs, so it can be called repeatedly; a response
+  `:schema` without a declared media type (`produces`) now raises
+  `ConfigurationError` instead of silently emitting an invalid Response
+  Object; generated paths/response codes are symbolized so they merge
+  with pre-defined paths in the configured spec instead of duplicating.
 - `ResponseValidator`: flat header `nullable:` is honored; non-JSON response
   bodies raise `UnexpectedResponse` instead of leaking `JSON::ParserError`.
 - `miniswag-ui`: template lookup is anchored to `Rails.root` instead of the

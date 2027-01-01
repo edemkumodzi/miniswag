@@ -142,7 +142,13 @@ module Miniswag
       tuples = parameters
                .select { |p| p[:in] == :header }
                .filter_map do |p|
-                 value = @params[p[:name].to_s] || @headers[p[:name].to_s]
+                 # Key-based lookup (not `||`) so an explicit `false` in
+                 # params is preserved instead of falling back to headers.
+                 value = if @params.key?(p[:name].to_s)
+                           @params[p[:name].to_s]
+                         elsif @headers.key?(p[:name].to_s)
+                           @headers[p[:name].to_s]
+                         end
                  if value.nil?
                    raise ArgumentError,
                          "`#{p[:name]}` header parameter is required but not provided in params" if p[:required]

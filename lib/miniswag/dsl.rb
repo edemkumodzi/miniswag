@@ -25,9 +25,11 @@ module Miniswag
     end
 
     # Ensure subclasses get their own context stack and definitions.
+    # `self` here is the parent class, not the DSL module, so qualify the
+    # helper explicitly.
     def inherited(subclass)
       super
-      init_miniswag_state(subclass)
+      Miniswag::DSL.init_miniswag_state(subclass)
     end
 
     def self.init_miniswag_state(klass)

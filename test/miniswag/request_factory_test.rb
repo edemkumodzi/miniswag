@@ -492,4 +492,22 @@ class RequestFactoryTest < Minitest::Test
     @metadata[:operation][:parameters] = [{ name: 'f1', in: :formData, schema: { type: :string } }]
     assert_raises(Miniswag::MissingParameterError) { build_request }
   end
+
+  # ── Regression: boolean false header values are preserved ─────────────
+
+  def test_boolean_false_header_value_is_not_treated_as_missing
+    @metadata[:operation][:parameters] = [
+      { name: 'X-Flag', in: :header, schema: { type: :boolean }, required: true }
+    ]
+    request = build_request('X-Flag' => false)
+    assert_equal 'false', request[:headers]['X-Flag']
+  end
+
+  def test_params_false_takes_precedence_over_headers
+    @metadata[:operation][:parameters] = [
+      { name: 'X-Flag', in: :header, schema: { type: :boolean }, required: false }
+    ]
+    request = build_request({ 'X-Flag' => false }, { 'X-Flag' => 'fallback' })
+    assert_equal 'false', request[:headers]['X-Flag']
+  end
 end

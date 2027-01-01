@@ -63,13 +63,16 @@ module Miniswag
     end
 
     def metadata_to_openapi(metadata)
-      response_code = metadata[:response][:code]
+      # Config documents are deep-symbolized on assignment, so path and
+      # response-code keys must be symbols here too; mixing string and
+      # symbol keys would create duplicate entries that merge poorly.
+      response_code = metadata[:response][:code].to_s.to_sym
       response = metadata[:response].reject { |k, _v| %i[code document].include?(k) }
       verb = metadata[:operation][:verb]
       operation = metadata[:operation]
                   .reject { |k, _v| k == :verb }
                   .merge(responses: { response_code => response })
-      path_template = metadata[:path_item][:template]
+      path_template = metadata[:path_item][:template].to_sym
       path_item = metadata[:path_item]
                   .reject { |k, _v| k == :template }
                   .merge(verb => operation)
@@ -79,10 +82,13 @@ module Miniswag
     def upgrade_response_produces!(openapi_spec, metadata)
       mime_list = Array(metadata[:operation][:produces] || openapi_spec[:produces])
       target_node = metadata[:response]
+      if target_node[:schema] && mime_list.empty?
+        raise ConfigurationError,
+              "Response schema for #{metadata[:operation][:verb]} #{metadata[:path_item][:template]} " \
+              'has no Media Type: declare `produces` on the operation or the openapi spec'
+      end
       upgrade_content!(mime_list, target_node)
-      # Only drop the top-level schema once it has been moved into content;
-      # with no media types declared there is nowhere to move it to.
-      metadata[:response].delete(:schema) unless mime_list.empty?
+      metadata[:response].delete(:schema)
     end
 
     def upgrade_content!(mime_list, target_node)

@@ -386,6 +386,22 @@ class DSLTest < Minitest::Test
     flunk 'expected ArgumentError for duplicate test name'
   end
 
+  # ── Regression: subclasses of a DSL-extended class get their own state ─
+
+  def test_subclass_of_dsl_class_gets_own_state
+    subclass = Class.new(@klass)
+    subclass.path '/sub' do
+      get 'Sub' do
+        response '200', 'OK' do
+          run_test!
+        end
+      end
+    end
+    assert_equal 1, subclass.miniswag_test_definitions.size
+    assert_equal 0, @klass.miniswag_test_definitions.size
+    assert_equal [], @klass.instance_variable_get(:@_miniswag_context_stack)
+  end
+
   # ── Regression: parameter does not mutate the caller's hash ───────────
 
   def test_parameter_does_not_mutate_caller_hash

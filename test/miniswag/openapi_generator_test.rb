@@ -494,7 +494,7 @@ class OpenapiGeneratorTest < Minitest::Test
     definitions = [
       {
         path_item: { template: '/blogs' },
-        operation: { verb: :get, summary: 'List blogs', parameters: [] },
+        operation: { verb: :get, summary: 'List blogs', produces: ['application/json'], parameters: [] },
         response: { code: '200', description: 'Success',
                     schema: { type: :object, properties: { name: { type: :string } } } },
         openapi_spec: nil
@@ -514,7 +514,7 @@ class OpenapiGeneratorTest < Minitest::Test
     assert definitions.first[:response].key?(:schema), 'stored definitions must not be mutated'
   end
 
-  def test_response_schema_preserved_without_produces
+  def test_response_schema_without_produces_raises
     register_test_class_with_definitions([
                                             {
                                               path_item: { template: '/blogs' },
@@ -525,9 +525,43 @@ class OpenapiGeneratorTest < Minitest::Test
                                             }
                                           ])
 
+    error = assert_raises(Miniswag::ConfigurationError) { Miniswag::OpenapiGenerator.new.generate! }
+    assert_match(/no Media Type/, error.message)
+  end
+
+  # ── Regression: string-keyed config paths merge with generated metadata ─
+
+  def test_predefined_config_path_merges_without_duplicate_keys
+    @config.openapi_specs = {
+      'v1/openapi.json' => {
+        'openapi' => '3.0.1',
+        'info' => { 'title' => 'Test API', 'version' => 'v1' },
+        'paths' => {
+          '/blogs' => {
+            'get' => {
+              'summary' => 'Predefined',
+              'responses' => { '401' => { 'description' => 'Unauthorized' } }
+            }
+          }
+        }
+      }
+    }
+    register_test_class_with_definitions([
+                                            {
+                                              path_item: { template: '/blogs' },
+                                              operation: { verb: :get, summary: 'List blogs',
+                                                           produces: ['application/json'], parameters: [] },
+                                              response: { code: '200', description: 'Success' },
+                                              openapi_spec: nil
+                                            }
+                                          ])
+
     Miniswag::OpenapiGenerator.new.generate!
-    doc = JSON.parse(File.read(File.join(@tmpdir, 'v1/openapi.json')))
-    response = doc['paths']['/blogs']['get']['responses']['200']
-    assert response.key?('schema'), 'schema must not be dropped when no media type is declared'
+    raw = File.read(File.join(@tmpdir, 'v1/openapi.json'))
+    assert_equal 1, raw.scan(/"\/blogs"/).size, 'path must appear once in the output'
+    doc = JSON.parse(raw)
+    responses = doc['paths']['/blogs']['get']['responses']
+    assert responses.key?('200'), 'generated response must be present'
+    assert responses.key?('401'), 'predefined response must be preserved'
   end
 end
