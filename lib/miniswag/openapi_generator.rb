@@ -1,9 +1,11 @@
 # frozen_string_literal: true
 
 require 'active_support/core_ext/hash/deep_merge'
+require 'active_support/core_ext/object/blank'
 require 'json'
 require 'yaml'
 require 'fileutils'
+require 'miniswag/deep_dup'
 
 module Miniswag
   # Collects metadata from test definitions and generates OpenAPI spec files.
@@ -16,13 +18,18 @@ module Miniswag
     def generate!
       @config.validate!
 
+      # Work on copies so generation never mutates the configured specs or the
+      # registered test definitions.
+      specs = DeepDup.call(@config.openapi_specs)
+
       # Process all registered test class metadata
       Miniswag.registered_test_classes.each do |test_class|
         test_class.miniswag_test_definitions.each do |metadata|
           next if metadata[:document] == false || metadata.dig(:response, :document) == false
           next unless metadata.key?(:response)
 
-          openapi_spec = @config.get_openapi_spec(metadata[:openapi_spec])
+          metadata = DeepDup.call(metadata)
+          openapi_spec = @config.get_openapi_spec(metadata[:openapi_spec], specs)
           raise ConfigurationError, 'Unsupported OpenAPI version' unless doc_version(openapi_spec)&.start_with?('3')
 
           upgrade_request_type!(metadata)
@@ -32,7 +39,7 @@ module Miniswag
       end
 
       # Post-process and write files
-      @config.openapi_specs.each do |url_path, doc|
+      specs.each do |url_path, doc|
         parse_parameters(doc)
         file_path = File.join(@config.openapi_root, url_path)
         dirname = File.dirname(file_path)

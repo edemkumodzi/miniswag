@@ -13,11 +13,12 @@ module Miniswag
       @openapi_no_additional_properties = false
     end
 
-    def get_openapi_spec(name)
-      return openapi_specs.values.first if name.nil?
-      raise ConfigurationError, "Unknown openapi_spec '#{name}'" unless openapi_specs[name]
+    # OpenapiGenerator passes a copy of the specs so generation can't mutate the configuration.
+    def get_openapi_spec(name, specs = openapi_specs)
+      return specs.values.first if name.nil?
+      raise ConfigurationError, "Unknown openapi_spec '#{name}'" unless specs[name]
 
-      openapi_specs[name]
+      specs[name]
     end
 
     def validate!

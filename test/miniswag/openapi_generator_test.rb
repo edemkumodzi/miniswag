@@ -514,4 +514,31 @@ class OpenapiGeneratorTest < Minitest::Test
     assert response['content']['application/json'].key?('schema')
     refute response.key?('schema')
   end
+
+  # ── generate! leaves its inputs untouched ──────────────────────────────
+
+  def test_generate_does_not_mutate_inputs
+    definitions = [
+      {
+        path_item: { template: '/blogs' },
+        operation: { verb: :get, summary: 'List blogs', parameters: [{ type: :string }] },
+        response: { code: '200', description: 'Success', schema: { type: :object } },
+        openapi_spec: nil
+      }
+    ]
+    definitions_snapshot = Marshal.load(Marshal.dump(definitions))
+    specs_snapshot = Marshal.load(Marshal.dump(@config.openapi_specs))
+
+    register_test_class_with_definitions(definitions)
+
+    generator = Miniswag::OpenapiGenerator.new
+    generator.generate!
+    first = File.read(File.join(@tmpdir, 'v1/openapi.json'))
+    generator.generate!
+    second = File.read(File.join(@tmpdir, 'v1/openapi.json'))
+
+    assert_equal definitions_snapshot, definitions, 'registered test definitions were mutated'
+    assert_equal specs_snapshot, @config.openapi_specs, 'configured specs were mutated'
+    assert_equal first, second, 'repeated generation produced different output'
+  end
 end

@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
 require 'active_support'
-require 'active_support/core_ext/hash/deep_merge'
+require 'active_support/core_ext/object/blank'
+require 'miniswag/deep_dup'
 
 module Miniswag
   # Class-level DSL methods that mirror rswag's ExampleGroupHelpers.
@@ -158,9 +159,9 @@ module Miniswag
 
     def run_test!(test_description = nil, &after_block)
       # Snapshot all the accumulated metadata at this point
-      path_item = deep_dup(current_path_item)
-      operation = deep_dup(current_operation)
-      response_meta = deep_dup(current_response)
+      path_item = DeepDup.call(current_path_item)
+      operation = DeepDup.call(current_operation)
+      response_meta = DeepDup.call(current_response)
       openapi_spec_name = @_miniswag_openapi_spec_name
       before_blocks = (@_miniswag_context_stack.last[:before_blocks] || []).dup
       params_block = @_miniswag_context_stack.last[:params_block]
@@ -260,21 +261,6 @@ module Miniswag
     def current_scope
       frame = @_miniswag_context_stack.last
       frame ? frame[:scope] : nil
-    end
-
-    def deep_dup(obj)
-      case obj
-      when Hash
-        obj.each_with_object({}) { |(k, v), h| h[k] = deep_dup(v) }
-      when Array
-        obj.map { |v| deep_dup(v) }
-      else
-        begin
-          obj.dup
-        rescue TypeError
-          obj
-        end
-      end
     end
   end
 end
