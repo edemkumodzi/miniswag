@@ -314,4 +314,26 @@ class ResponseValidatorTest < Minitest::Test
     response.body = '{"text":"hello","number":3,"extra":"val"}'
     assert_raises(Miniswag::UnexpectedResponse) { @validator.validate!(@metadata, response) }
   end
+
+  # ── Media types ────────────────────────────────────────────────────────
+
+  def test_non_json_bodies_are_validated_as_strings
+    @metadata[:response] = { code: 200, schema: { type: :string, format: :binary } }
+    { 'application/pdf' => "%PDF-1.4\n\xFF".b, 'text/csv; charset=utf-8' => "a,b\n1,2" }.each do |type, body|
+      response = MockResponse.new(code: '200', headers: { 'Content-Type' => type }, body: body)
+      @validator.validate!(@metadata, response)
+      @metadata[:response][:schema] = { type: :object }
+      assert_raises(Miniswag::UnexpectedResponse) { @validator.validate!(@metadata, response) }
+      @metadata[:response][:schema] = { type: :string }
+    end
+  end
+
+  def test_json_suffix_bodies_are_parsed
+    @metadata[:response] = { code: 200, schema: { type: :object } }
+    headers = { 'Content-Type' => 'application/problem+json; charset=utf-8' }
+    @validator.validate!(@metadata, MockResponse.new(code: '200', headers: headers, body: '{}'))
+    assert_raises(Miniswag::UnexpectedResponse) do
+      @validator.validate!(@metadata, MockResponse.new(code: '200', headers: headers, body: '<html>'))
+    end
+  end
 end

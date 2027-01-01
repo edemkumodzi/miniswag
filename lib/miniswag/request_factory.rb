@@ -52,12 +52,12 @@ module Miniswag
 
     def security_parameters(requirements, spec)
       schemes = spec.dig(:components, :securitySchemes) || {}
+      # Never required: tests for 401 responses deliberately omit credentials.
       requirements.flat_map(&:keys).filter_map do |name|
         scheme = schemes[name.to_sym]
         next unless scheme
 
-        param = scheme[:type].to_s == 'apiKey' ? scheme.slice(:name, :in) : { name: 'Authorization', in: :header }
-        param.merge(required: requirements.one?)
+        scheme[:type].to_s == 'apiKey' ? scheme.slice(:name, :in) : { name: 'Authorization', in: :header }
       end
     end
 
@@ -86,7 +86,7 @@ module Miniswag
     def query_part(param, name, value)
       style = param[:style]&.to_sym || :form
       explode = param.fetch(:explode, style == :form)
-      case param.dig(:schema, :type)&.to_sym
+      case (param.dig(:schema, :type) || param[:type])&.to_sym
       when :object
         return { name => value }.to_query if style == :deepObject
         raise ArgumentError, "Unsupported object query style #{style}" unless style == :form

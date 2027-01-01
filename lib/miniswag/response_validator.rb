@@ -62,8 +62,8 @@ module Miniswag
       return if response_schema.nil?
 
       media = response.headers['Content-Type'] || (metadata.dig(:operation, :produces) || openapi_spec[:produces])&.first
-      plain_text = media.to_s.partition(';').first.strip.casecmp?('text/plain')
-      data = plain_text ? response.body : JSON.parse(response.body)
+      json = json_media?(media)
+      data = json ? JSON.parse(response.body) : response.body
       schemas = { components: openapi_spec[:components] }
       validation_schema = response_schema
                           .merge('$schema' => 'http://tempuri.org/miniswag/extended_schema')
@@ -80,9 +80,15 @@ module Miniswag
 
       raise UnexpectedResponse,
             "Expected response body to match schema: #{errors.join("\n")}\n" \
-            "Response body: #{JSON.pretty_generate(data)}"
+            "Response body: #{json ? JSON.pretty_generate(data) : data.inspect}"
     rescue JSON::ParserError
       raise UnexpectedResponse, "Expected valid JSON\nResponse body: #{response.body}"
+    end
+
+    # A response without any declared media type is assumed to be JSON.
+    def json_media?(media)
+      type = media.to_s.partition(';').first.to_s.strip.downcase
+      type.empty? || type.match?(%r{\A(application|text)/(.+\+)?json\z})
     end
   end
 

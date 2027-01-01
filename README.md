@@ -203,7 +203,9 @@ end
 ### Response schema & headers
 
 For JSON responses, the body must be valid JSON, including the quotes around a JSON
-string. Use `produces "text/plain"` for plain text. Header validation supports
+string. Bodies with any other media type, such as `text/plain`, `text/csv` or
+`application/pdf`, are validated as strings. Without `produces`, the schema is documented
+under the response's example media types, or `application/json` if there are none. Header validation supports
 presence, nullability and scalar schemas (`string`, `integer`, `number`, `boolean`).
 
 ```ruby

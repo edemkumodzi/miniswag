@@ -2,7 +2,9 @@
 
 require 'rack'
 require 'erb'
-require 'active_support/core_ext/erb/util'
+require 'active_support'
+# Defines ERB::Util.json_escape on every supported version; core_ext/erb/util is absent in Rails 7.0.
+require 'active_support/core_ext/string/output_safety'
 
 module Miniswag
   module Ui

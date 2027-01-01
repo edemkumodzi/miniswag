@@ -36,13 +36,35 @@ class RequestFactoryTest < Minitest::Test
     assert_equal '/pets/a%20b%2Fc%3F%23?id=a+b%2Fc%3F%23', request[:path]
   end
 
-  def test_string_api_key_and_required_false_header
+  def test_string_api_key_and_false_header_value
     @config.openapi_specs = { 'v1.json' => {
       'security' => [{ 'key' => [] }],
       'components' => { 'securitySchemes' => { 'key' => { 'type' => 'apiKey', 'in' => 'header', 'name' => 'X-Key' } } }
     } }
-    assert_raises(ArgumentError) { build_request }
+    refute build_request[:headers].key?('X-Key')
     assert_equal 'false', build_request({ 'X-Key' => false }, { 'X-Key' => 'other' })[:headers]['X-Key']
+  end
+
+  def test_missing_security_credentials_are_omitted
+    @config.openapi_specs = { 'v1.json' => openapi_spec.merge(
+      components: { securitySchemes: { bearer: { type: :http, scheme: :bearer } } }
+    ) }
+    @metadata[:operation][:security] = [{ bearer: [] }]
+    refute build_request[:headers].key?('HTTP_AUTHORIZATION')
+    @metadata[:operation][:parameters] = [{ name: 'Authorization', in: :header, required: true }]
+    assert_raises(ArgumentError) { build_request }
+  end
+
+  def test_query_type_shorthand_matches_schema
+    { array: %w[a b], object: { a: 1, b: 2 }, string: 'x y' }.each do |type, value|
+      paths = [{ type: type }, { schema: { type: type } }].map do |attributes|
+        @metadata[:operation][:parameters] = [{ name: :q, in: :query }.merge(attributes)]
+        build_request(q: value)[:path]
+      end
+      assert_equal paths.last, paths.first
+    end
+    @metadata[:operation][:parameters] = [{ name: :q, in: :query, type: :array }]
+    assert_equal '/blogs?q=a&q=b', build_request(q: %w[a b])[:path]
   end
 
   def test_query_style_defaults

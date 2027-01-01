@@ -66,10 +66,12 @@ module Miniswag
       response['headers']&.each_value { |header| normalize_parameter(header) }
       schema = response.delete('schema')
       return unless schema
-      raise ConfigurationError, 'Response schema needs a media type; declare produces' if Array(produces).empty?
 
       content = response['content'] ||= {}
-      Array(produces).each { |mime| (content[mime.to_s] ||= {})['schema'] = schema }
+      media = Array(produces)
+      media = content.keys if media.empty?
+      media = ['application/json'] if media.empty?
+      media.each { |mime| (content[mime.to_s] ||= {})['schema'] = schema }
     end
 
     def normalize_path(path, consumes)

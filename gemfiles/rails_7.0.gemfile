@@ -1,0 +1,10 @@
+# frozen_string_literal: true
+
+source "https://rubygems.org"
+
+gemspec path: ".."
+
+gem "minitest", "~> 5.0"
+gem "railties", "~> 7.0.0"
+# Active Support 7.0 passes options to JSON that JSON 3 removed.
+gem "json", "< 3"
