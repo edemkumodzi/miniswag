@@ -100,8 +100,9 @@ module Miniswag
     def build_query_string_part(param, value, _openapi_spec)
       name = param[:name]
       escaped_name = CGI.escape(name.to_s)
-      return unless param[:schema]
 
+      # A parameter without a `schema` (e.g. the `type:` shorthand) falls
+      # through to the plain-string branch below instead of returning nil.
       style = param[:style]&.to_sym || :form
       explode = param[:explode].nil? || param[:explode]
       type = param.dig(:schema, :type)&.to_sym

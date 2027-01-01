@@ -442,4 +442,14 @@ class RequestFactoryTest < Minitest::Test
     request = build_request('date_time' => date_time)
     assert_equal '/blogs?date_time=2001-02-03T04%3A05%3A06-07%3A00', request[:path]
   end
+
+  # ── Query parameter with `type:` shorthand (no schema) ─────────────────
+
+  def test_query_parameter_type_shorthand
+    @metadata[:operation][:parameters] = [
+      { name: 'status', in: :query, type: :string }
+    ]
+    request = build_request('status' => 'active')
+    assert_equal '/blogs?status=active', request[:path]
+  end
 end

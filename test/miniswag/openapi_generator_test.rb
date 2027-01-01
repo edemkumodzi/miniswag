@@ -487,4 +487,31 @@ class OpenapiGeneratorTest < Minitest::Test
     header = doc['paths']['/blogs']['get']['responses']['200']['headers']['X-Custom']
     assert header.key?('schema')
   end
+
+  # ── Schema preserved when `produces` is unset ──────────────────────────
+
+  def test_schema_preserved_without_produces
+    register_test_class_with_definitions([
+                                           {
+                                             path_item: { template: '/blogs' },
+                                             operation: { verb: :get, summary: 'List blogs', parameters: [] },
+                                             response: { code: '200', description: 'Success',
+                                                         schema: { type: :object, properties: { name: { type: :string } } } },
+                                             openapi_spec: nil
+                                           }
+                                         ])
+
+    generator = Miniswag::OpenapiGenerator.new
+    generator.generate!
+
+    file_path = File.join(@tmpdir, 'v1/openapi.json')
+    doc = JSON.parse(File.read(file_path))
+    response = doc['paths']['/blogs']['get']['responses']['200']
+
+    # Schema should be moved under content/application/json, not dropped
+    assert response.key?('content')
+    assert response['content'].key?('application/json')
+    assert response['content']['application/json'].key?('schema')
+    refute response.key?('schema')
+  end
 end
