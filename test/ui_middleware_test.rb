@@ -95,4 +95,12 @@ class UiBasicAuthTest < Minitest::Test
   def test_does_not_auth_requests_outside_configured_paths
     assert_equal 'ok', get('/elsewhere').last.first
   end
+
+  def test_relative_endpoint_url_still_matches_mount_path
+    # Matching is by second path segment, so "../api-docs/..." protects the
+    # UI mounted at /api-docs just like the absolute form does.
+    Miniswag::Ui.config.openapi_endpoint '../api-docs/v2/openapi.json', 'API V2'
+
+    assert_equal 401, get('/api-docs').first
+  end
 end

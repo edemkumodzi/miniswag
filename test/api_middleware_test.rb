@@ -56,6 +56,14 @@ class ApiMiddlewareTest < Minitest::Test
     assert_equal 404, get('/nope.json').first
   end
 
+  def test_fails_closed_when_root_unset
+    # An unset root must not expand to the working directory and serve
+    # arbitrary app files.
+    @config.openapi_root = nil
+
+    assert_equal 404, get('/openapi.json').first
+  end
+
   def test_blocks_directory_traversal
     FileUtils.mkdir_p(File.join(@tmpdir, 'docs'))
     @config.openapi_root = File.join(@tmpdir, 'docs')

@@ -14,11 +14,16 @@ module Miniswag
 
       def call(env)
         path = env['PATH_INFO']
+        # Fail closed when no root is configured: an unset root would
+        # expand to the working directory and serve arbitrary app files.
+        root = @config.resolve_openapi_root(env)
+        return @app.call(env) if root.nil? || root.to_s.empty?
+
         # Sanitize the filename for directory traversal by expanding, and
         # ensuring it stays inside the root directory. The trailing separator
         # keeps sibling directories (e.g. /app/openapi_secret when the root
         # is /app/openapi) from passing the prefix check.
-        openapi_root = File.expand_path(@config.resolve_openapi_root(env).to_s)
+        openapi_root = File.expand_path(root.to_s)
         filename = File.expand_path(File.join(openapi_root, path))
         return @app.call(env) unless filename.start_with?("#{openapi_root}#{File::SEPARATOR}")
 

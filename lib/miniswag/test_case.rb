@@ -11,8 +11,11 @@ module Miniswag
 
     # Minitest may not have been loaded yet when miniswag itself was
     # required (e.g. at app boot); register the spec-generation plugin now
-    # that the test stack is up.
-    Miniswag.register_minitest_plugin!
+    # that the test stack is up. Guarded because this file can load while
+    # miniswag.rb is still mid-require (ActionController already loaded
+    # fires the Railtie's on_load hook immediately); the end of miniswag.rb
+    # then registers the plugin itself.
+    Miniswag.register_minitest_plugin! if Miniswag.respond_to?(:register_minitest_plugin!)
 
     class << self
       # Ensure subclasses get their own context stack and definitions
