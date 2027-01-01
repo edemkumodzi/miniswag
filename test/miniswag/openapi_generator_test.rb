@@ -541,4 +541,46 @@ class OpenapiGeneratorTest < Minitest::Test
     assert_equal specs_snapshot, @config.openapi_specs, 'configured specs were mutated'
     assert_equal first, second, 'repeated generation produced different output'
   end
+
+  # ── Boolean `false` schema (OpenAPI 3.1) is preserved ──────────────────
+
+  def test_boolean_false_schema_preserved_without_produces
+    register_test_class_with_definitions([
+                                           {
+                                             path_item: { template: '/blogs' },
+                                             operation: { verb: :get, summary: 'Delete', parameters: [] },
+                                             response: { code: '404', description: 'Not Found', schema: false },
+                                             openapi_spec: nil
+                                           }
+                                         ])
+
+    Miniswag::OpenapiGenerator.new.generate!
+
+    doc = JSON.parse(File.read(File.join(@tmpdir, 'v1/openapi.json')))
+    response = doc['paths']['/blogs']['get']['responses']['404']
+    assert_equal false, response.dig('content', 'application/json', 'schema')
+  end
+
+  # ── Schema joins media types the response already declares ─────────────
+
+  def test_schema_uses_existing_content_media_types
+    register_test_class_with_definitions([
+                                           {
+                                             path_item: { template: '/blogs' },
+                                             operation: { verb: :get, summary: 'List', parameters: [] },
+                                             response: { code: '200', description: 'OK',
+                                                         schema: { type: :object },
+                                                         content: { 'application/xml' => { examples: { one: { value: { a: 1 } } } } } },
+                                             openapi_spec: nil
+                                           }
+                                         ])
+
+    Miniswag::OpenapiGenerator.new.generate!
+
+    doc = JSON.parse(File.read(File.join(@tmpdir, 'v1/openapi.json')))
+    content = doc['paths']['/blogs']['get']['responses']['200']['content']
+    assert content.key?('application/xml')
+    assert_equal({ 'type' => 'object' }, content['application/xml']['schema'])
+    refute content.key?('application/json'), 'should not invent a JSON representation'
+  end
 end

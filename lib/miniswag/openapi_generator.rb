@@ -83,9 +83,12 @@ module Miniswag
     def upgrade_response_produces!(openapi_spec, metadata)
       mime_list = Array(metadata[:operation][:produces] || openapi_spec[:produces])
       target_node = metadata[:response]
-      # OpenAPI 3 carries response schemas under `content`; default to JSON so a
-      # schema isn't silently dropped when `produces` is unset.
-      mime_list = ['application/json'] if mime_list.empty? && target_node[:schema]
+      # OpenAPI 3 schemas live under `content`; prefer the response's own media
+      # types, else default to JSON (`schema: false` is valid in 3.1 — check nil).
+      if mime_list.empty? && !target_node[:schema].nil?
+        mime_list = Array(target_node[:content]&.keys)
+        mime_list = ['application/json'] if mime_list.empty?
+      end
       upgrade_content!(mime_list, target_node)
       target_node.delete(:schema)
     end

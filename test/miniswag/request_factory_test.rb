@@ -452,4 +452,20 @@ class RequestFactoryTest < Minitest::Test
     request = build_request('status' => 'active')
     assert_equal '/blogs?status=active', request[:path]
   end
+
+  def test_query_parameter_array_type_shorthand
+    @metadata[:operation][:parameters] = [
+      { name: 'id', in: :query, type: :array, explode: true }
+    ]
+    request = build_request('id' => [3, 4, 5])
+    assert_equal '/blogs?id=3&id=4&id=5', request[:path]
+  end
+
+  def test_query_parameter_object_type_shorthand_deep_object
+    @metadata[:operation][:parameters] = [
+      { name: 'things', in: :query, type: :object, style: :deepObject }
+    ]
+    request = build_request('things' => { 'foo' => 'bar' })
+    assert_equal '/blogs?things%5Bfoo%5D=bar', request[:path]
+  end
 end

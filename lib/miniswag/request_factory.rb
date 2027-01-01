@@ -109,11 +109,11 @@ module Miniswag
       name = param[:name]
       escaped_name = CGI.escape(name.to_s)
 
-      # A parameter without a `schema` (e.g. the `type:` shorthand) falls
-      # through to the plain-string branch below instead of returning nil.
+      # A parameter without a `schema` (e.g. the `type:` shorthand) resolves
+      # its type from `param[:type]` so it serializes like the schema equivalent.
       style = param[:style]&.to_sym || :form
       explode = param[:explode].nil? || param[:explode]
-      type = param.dig(:schema, :type)&.to_sym
+      type = param.dig(:schema, :type)&.to_sym || param[:type]&.to_sym
       case type
       when :object
         case style
