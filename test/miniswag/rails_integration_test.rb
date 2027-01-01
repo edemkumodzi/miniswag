@@ -35,9 +35,12 @@ class RailsIntegrationTest < Minitest::Test
       write 'Rakefile', "require_relative 'config/application'\nRails.application.load_tasks"
       write 'config/routes.rb', <<~RUBY
         Rails.application.routes.draw do
-          mount Miniswag::Ui::Engine => '/api-docs'
+          mount Miniswag::Ui::Engine => '/swagger'
+          mount Miniswag::Ui::Engine => '/api-docs', as: :shared_ui
           mount Miniswag::Api::Engine => '/api-docs'
+          mount Miniswag::Api::Engine => '/specs', as: :separate_api
           get '/pets/:id', to: ->(env) { [200, { 'content-type' => 'application/json' }, ['{"id":7}']] }
+          get '/v1/status', to: ->(env) { [200, {}, ['ok']] }
         end
       RUBY
       write 'test/test_helper.rb', "require_relative '../config/environment'\nrequire 'rails/test_help'"
@@ -46,10 +49,14 @@ class RailsIntegrationTest < Minitest::Test
         template = "#{ROOT}/miniswag-#{gem}/lib/generators/miniswag/#{gem}/install/templates/miniswag_#{gem}.rb"
         write "config/initializers/miniswag_#{gem}.rb", File.read(template)
       end
-      write 'config/initializers/auth.rb', <<~RUBY
+      write 'config/initializers/zz_auth.rb', <<~RUBY
         Miniswag::Ui.configure do |c|
           c.basic_auth_enabled = true
           c.basic_auth_credentials 'reader', 'private-password'
+          c.openapi_endpoint '/specs/v1/openapi.json', 'Separate API'
+          c.openapi_endpoint 'http://remote.example/v1/openapi.json', 'Remote'
+          c.openapi_endpoint 'http://www.example.com:8090/v1/openapi.json', 'Other port'
+          c.openapi_endpoint 'http://www.example.com/local/openapi.json', 'Local'
           c.title = '<unsafe>'
           c.oauth_config_object[:appName] = "Sam's </script> app"
         end
@@ -72,9 +79,9 @@ class RailsIntegrationTest < Minitest::Test
 
           def test_docs
             auth = { 'Authorization' => ActionController::HttpAuthentication::Basic.encode_credentials('reader', 'private-password') }
-            get '/api-docs/index.html'
+            get '/swagger/index.html'
             assert_response :unauthorized
-            get '/api-docs/index.html', headers: auth
+            get '/swagger/index.html', headers: auth
             assert_response :success
             refute_includes response.body, 'private-password'
             refute_includes response.body, '<unsafe>'
@@ -84,6 +91,20 @@ class RailsIntegrationTest < Minitest::Test
             assert_response :unauthorized
             get url, headers: auth
             assert_response :success
+            get '/api-docs/index.html', headers: auth
+            assert_response :success
+            get '/specs/v1/openapi.json'
+            assert_response :unauthorized
+            get '/specs/v1/openapi.json', headers: auth
+            assert_response :success
+            get '/v1/status'
+            assert_response :success
+            get '/local/openapi.json'
+            assert_response :unauthorized
+            env = Rack::MockRequest.env_for('/specs/../openapi/v1/openapi.json')
+            status, _, body = Rails.application.call(env)
+            body.close if body.respond_to?(:close)
+            assert_equal 401, status
           end
         end
       RUBY

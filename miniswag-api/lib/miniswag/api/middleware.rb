@@ -34,7 +34,7 @@ module Miniswag
       private
 
       def spec_file(root, path)
-        return if root.to_s.empty?
+        return if root.to_s.empty? || path.split('/').include?('..')
 
         root = File.realpath(root)
         file = File.realpath(File.join(root, path))

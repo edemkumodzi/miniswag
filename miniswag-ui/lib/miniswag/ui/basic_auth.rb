@@ -17,12 +17,18 @@ module Miniswag
       private
 
       def env_matching_path(env)
-        path = File.expand_path(env.fetch('PATH_INFO'), '/').split('/')[1]
-        return false unless path
+        # Match the mount as routed, before any filesystem path normalization.
+        request = Rack::Request.new(env)
+        mount = request.path_info.split('/').find { |part| !part.empty? }
+        return false unless mount
 
         Array(Miniswag::Ui.config.config_object[:urls]).any? do |endpoint|
-          segment = URI.parse(endpoint.fetch(:url)).path.to_s.split('/').reject(&:empty?).first
-          path.casecmp?(segment) if segment
+          url = URI.parse(endpoint.fetch(:url))
+          next false if url.host && !url.host.casecmp?(request.host)
+          next false if url.port && url.port != request.port
+
+          segment = url.path.to_s.split('/').find { |part| !part.empty? }
+          segment && mount.casecmp?(segment)
         end
       end
     end

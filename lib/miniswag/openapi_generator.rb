@@ -126,6 +126,7 @@ module Miniswag
     end
 
     def add_body_schema(target, params)
+      form = nil
       params.each do |param|
         schema = param.fetch('schema', {})
         schema['description'] = param['description'] if param['description']
@@ -135,7 +136,7 @@ module Miniswag
         end
 
         name = param.fetch('name').to_s
-        form = target['schema'] ||= { 'type' => 'object' }
+        form ||= form_schema(target)
         (form['properties'] ||= {})[name] = schema
         (form['required'] ||= []) << name if param['required']
         encoding = param['encoding']
@@ -145,6 +146,16 @@ module Miniswag
         encoding['contentType'] = types.join(',') if types.is_a?(Array)
         (target['encoding'] ||= {})[name] = encoding
       end
+    end
+
+    def form_schema(target)
+      schema = target['schema'] ||= { 'type' => 'object' }
+      return schema unless schema.key?('$ref')
+
+      # OpenAPI 3.0 ignores siblings of a Reference Object.
+      fields = { 'type' => 'object' }
+      target['schema'] = { 'allOf' => [schema, fields] }
+      fields
     end
   end
 end

@@ -163,6 +163,30 @@ class OpenapiGeneratorTest < Minitest::Test
 
   # ── formData parameter → requestBody ──────────────────────────────────
 
+  def test_form_fields_compose_with_configured_reference
+    mime = 'multipart/form-data'
+    ref = { '$ref' => '#/components/schemas/Base' }
+    @config.openapi_specs = {
+      'upload.json' => {
+        openapi: '3.0.1', components: { schemas: { Base: { type: :object } } },
+        paths: { '/upload' => { post: { requestBody: { content: { mime => { schema: ref } } } } } }
+      }
+    }
+    params = [{ name: :title, in: :formData, type: :string, required: true },
+              { name: :file, in: :formData, type: :file }]
+    register_test_class_with_definitions([{
+      path_item: { template: '/upload' }, operation: { verb: :post, consumes: [mime], parameters: params },
+      response: { code: 201, description: 'Created' }
+    }])
+    Miniswag::OpenapiGenerator.new.generate!
+    doc = JSON.parse(File.read(File.join(@tmpdir, 'upload.json')))
+    schema = doc.dig('paths', '/upload', 'post', 'requestBody', 'content', mime, 'schema')
+    assert_equal ['allOf'], schema.keys
+    assert_equal [ref, { 'type' => 'object', 'required' => ['title'], 'properties' => {
+      'title' => { 'type' => 'string' }, 'file' => { 'type' => 'string', 'format' => 'binary' }
+    } }], schema['allOf']
+  end
+
   def test_form_data_parameters_become_request_body
     register_test_class_with_definitions([
                                            {

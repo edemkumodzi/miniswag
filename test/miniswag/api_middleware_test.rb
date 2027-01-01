@@ -31,8 +31,9 @@ class ApiMiddlewareTest < Minitest::Test
   def test_only_serves_files_below_root
     outside = File.join(@dir, 'docs-private.json')
     File.write(outside, '{}')
+    File.write(File.join(@config.openapi_root, 'local.json'), '{}')
     File.symlink(outside, File.join(@config.openapi_root, 'link.json'))
-    %w[/../docs-private.json /link.json /missing.json].each { |path| assert_equal 404, get(path).first }
+    %w[/../docs-private.json /../docs/local.json /link.json /missing.json].each { |path| assert_equal 404, get(path).first }
   end
 
   def test_malformed_documents_do_not_echo_the_file
