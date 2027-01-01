@@ -342,10 +342,11 @@ class ResponseValidatorTest < Minitest::Test
 
   def test_json_suffix_bodies_are_parsed
     @metadata[:response] = { code: 200, schema: { type: :object } }
-    headers = { 'Content-Type' => 'application/problem+json; charset=utf-8' }
-    @validator.validate!(@metadata, MockResponse.new(code: '200', headers: headers, body: '{}'))
-    assert_raises(Miniswag::UnexpectedResponse) do
-      @validator.validate!(@metadata, MockResponse.new(code: '200', headers: headers, body: '<html>'))
+    ['application/problem+json; charset=utf-8', 'model/gltf+json'].each do |type|
+      response = MockResponse.new(code: '200', headers: { 'Content-Type' => type }, body: '{}')
+      @validator.validate!(@metadata, response)
+      response.body = '<html>'
+      assert_raises(Miniswag::UnexpectedResponse) { @validator.validate!(@metadata, response) }
     end
   end
 end

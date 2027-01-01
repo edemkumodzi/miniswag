@@ -11,6 +11,7 @@
 - Response schemas without `produces` use the response's own or configured media
   types, or `application/json`, instead of being dropped.
 - Support the `type:` shorthand for query parameters, including arrays and objects.
+  Shorthand schema fields such as `items` and `minimum` are documented under `schema`.
 - Omit credentials that a test does not provide, so 401 responses can be tested.
   Headers declared with `required: true` must still be provided.
 - Encode path values, distinguish parameter locations and validate JSON bodies

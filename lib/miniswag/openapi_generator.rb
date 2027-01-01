@@ -8,6 +8,12 @@ require 'yaml'
 
 module Miniswag
   class OpenapiGenerator
+    # Shorthand keys that OpenAPI 3 only allows inside a parameter's schema.
+    SCHEMA_KEYS = %w[
+      type format nullable items properties additionalProperties default pattern multipleOf
+      minimum maximum exclusiveMinimum exclusiveMaximum minLength maxLength minItems maxItems uniqueItems
+    ].freeze
+
     def initialize(config = Miniswag.config)
       @config = config
     end
@@ -116,7 +122,7 @@ module Miniswag
 
       schema = param['schema'] ||= {}
       param['required'] = schema.delete('required') if schema['required'] == true
-      %w[type format nullable].each { |key| schema[key] = param.delete(key) if param.key?(key) }
+      SCHEMA_KEYS.each { |key| schema[key] = param.delete(key) if param.key?(key) }
       schema.merge!('type' => 'string', 'format' => 'binary') if schema['type'].to_s == 'file'
       enum = param.delete('enum')
       if enum.is_a?(Hash)

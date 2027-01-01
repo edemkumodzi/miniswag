@@ -90,7 +90,7 @@ module Miniswag
     # A response without any declared media type is assumed to be JSON.
     def json_media?(media)
       type = media.to_s.partition(';').first.to_s.strip.downcase
-      type.empty? || type.match?(%r{\A(application|text)/(.+\+)?json\z})
+      type.empty? || type.end_with?('/json', '+json')
     end
   end
 

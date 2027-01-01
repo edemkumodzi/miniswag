@@ -359,6 +359,23 @@ class OpenapiGeneratorTest < Minitest::Test
     assert_equal({ 'application/xml' => { 'example' => '<a/>', 'schema' => { 'type' => 'string' } } }, content)
   end
 
+  def test_shorthand_schema_fields_move_under_schema
+    register_test_class_with_definitions([{
+      path_item: { template: '/pets' }, response: { code: 200, description: 'ok' },
+      operation: { verb: :get, parameters: [
+        { name: :ids, in: :query, description: 'IDs', example: [1], type: :array, items: { type: :integer }, maxItems: 5 },
+        { name: :page, in: :query, type: :integer, minimum: 1, default: 1 }
+      ] }
+    }])
+    Miniswag::OpenapiGenerator.new.generate!
+    doc = JSON.parse(File.read(File.join(@tmpdir, 'v1/openapi.json')))
+    ids, page = doc.dig('paths', '/pets', 'get', 'parameters')
+    assert_equal({ 'type' => 'array', 'items' => { 'type' => 'integer' }, 'maxItems' => 5 }, ids.delete('schema'))
+    assert_equal({ 'name' => 'ids', 'in' => 'query', 'description' => 'IDs', 'example' => [1] }, ids)
+    assert_equal({ 'type' => 'integer', 'default' => 1, 'minimum' => 1 }, page['schema'])
+    assert_equal %w[in name schema], page.keys.sort
+  end
+
   # ── Enum parameters ────────────────────────────────────────────────────
 
   def test_enum_parameters_converted
