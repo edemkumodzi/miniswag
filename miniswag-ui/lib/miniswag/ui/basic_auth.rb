@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'rack/auth/basic'
+require 'uri'
 
 module Miniswag
   module Ui
@@ -16,14 +17,13 @@ module Miniswag
       private
 
       def env_matching_path(env)
-        path = base_path(env['PATH_INFO'])
-        Miniswag::Ui.config.config_object[:urls]&.find do |endpoint|
-          base_path(endpoint[:url]) == path
-        end
-      end
+        path = File.expand_path(env.fetch('PATH_INFO'), '/').split('/')[1]
+        return false unless path
 
-      def base_path(url)
-        url.downcase.split('/')[1]
+        Array(Miniswag::Ui.config.config_object[:urls]).any? do |endpoint|
+          segment = URI.parse(endpoint.fetch(:url)).path.to_s.split('/').reject(&:empty?).first
+          path.casecmp?(segment) if segment
+        end
       end
     end
   end

@@ -1,8 +1,11 @@
 # frozen_string_literal: true
 
+require 'active_support/core_ext/hash/keys'
+
 module Miniswag
   class Configuration
-    attr_accessor :openapi_root, :openapi_specs, :openapi_format,
+    attr_reader :openapi_specs
+    attr_accessor :openapi_root, :openapi_format,
                   :openapi_all_properties_required, :openapi_no_additional_properties,
                   :dry_run
 
@@ -12,21 +15,25 @@ module Miniswag
       @openapi_format = :json
       @openapi_all_properties_required = false
       @openapi_no_additional_properties = false
-      @dry_run = ENV.key?('MINISWAG_DRY_RUN') ? ENV['MINISWAG_DRY_RUN'] == '1' : true
+      @dry_run = ENV['MINISWAG_DRY_RUN'] != '0'
+    end
+
+    def openapi_specs=(specs)
+      @openapi_specs = specs&.transform_values(&:deep_symbolize_keys)
     end
 
     def get_openapi_spec(name)
-      return openapi_specs.values.first if name.nil?
-      raise ConfigurationError, "Unknown openapi_spec '#{name}'" unless openapi_specs[name]
+      raise ConfigurationError, 'No openapi_specs defined. See openapi_helper.rb' unless openapi_specs&.any?
 
-      openapi_specs[name]
+      openapi_specs.fetch(name || openapi_specs.keys.first) do
+        raise ConfigurationError, "Unknown openapi_spec '#{name}'"
+      end
     end
 
     def validate!
-      raise ConfigurationError, 'No openapi_root provided. See openapi_helper.rb' if openapi_root.nil?
-      if openapi_specs.nil? || openapi_specs.empty?
-        raise ConfigurationError, 'No openapi_specs defined. See openapi_helper.rb'
-      end
+      raise ConfigurationError, 'No openapi_root provided. See openapi_helper.rb' if openapi_root.to_s.empty?
+
+      get_openapi_spec(nil)
       return if %i[json yaml].include?(openapi_format)
 
       raise ConfigurationError, "Unknown openapi_format '#{openapi_format}'"

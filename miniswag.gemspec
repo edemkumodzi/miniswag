@@ -30,7 +30,8 @@ Gem::Specification.new do |s|
 
   s.add_dependency 'actionpack', '>= 7.0', '< 9.0'
   s.add_dependency 'activesupport', '>= 7.0', '< 9.0'
-  s.add_dependency 'json-schema', '>= 2.2', '< 7.0'
+  # Older validators pass quirks_mode to JSON.parse, removed in JSON 3.
+  s.add_dependency 'json-schema', '>= 6.2', '< 7.0'
   s.add_dependency 'minitest', '>= 5.0', '< 7.0'
   s.add_dependency 'railties', '>= 7.0', '< 9.0'
 end

@@ -29,6 +29,37 @@ class RequestFactoryTest < Minitest::Test
     assert_equal '/blogs', request[:path]
   end
 
+  def test_parameter_identity_includes_location_and_escapes_segments
+    @metadata[:path_item] = { template: '/pets/{id}'.freeze, parameters: [{ name: :id, in: 'path' }] }
+    @metadata[:operation][:parameters] = [{ name: 'id', in: :query }]
+    request = build_request(id: 'a b/c?#')
+    assert_equal '/pets/a%20b%2Fc%3F%23?id=a+b%2Fc%3F%23', request[:path]
+  end
+
+  def test_string_api_key_and_required_false_header
+    @config.openapi_specs = { 'v1.json' => {
+      'security' => [{ 'key' => [] }],
+      'components' => { 'securitySchemes' => { 'key' => { 'type' => 'apiKey', 'in' => 'header', 'name' => 'X-Key' } } }
+    } }
+    assert_raises(ArgumentError) { build_request }
+    assert_equal 'false', build_request({ 'X-Key' => false }, { 'X-Key' => 'other' })[:headers]['X-Key']
+  end
+
+  def test_query_style_defaults
+    param = { name: :q, in: :query, style: 'pipeDelimited', schema: { type: 'array' } }
+    @metadata[:operation][:parameters] = [param]
+    assert_equal '/blogs?q=a|b', build_request(q: %w[a b])[:path]
+    param[:style] = :label
+    assert_raises(ArgumentError) { build_request(q: %w[a b]) }
+  end
+
+  def test_json_charset_and_missing_form_field
+    @metadata[:operation].merge!(consumes: ['application/json; charset=utf-8'], parameters: [{ name: :data, in: 'body' }])
+    assert_equal '{"ok":false}', build_request(data: { ok: false })[:payload]
+    @metadata[:operation].merge!(consumes: ['multipart/form-data'], parameters: [{ name: :field, in: 'formData' }])
+    assert_raises(Miniswag::MissingParameterError) { build_request }
+  end
+
   # ── Path parameters ───────────────────────────────────────────────────
 
   def test_path_parameters

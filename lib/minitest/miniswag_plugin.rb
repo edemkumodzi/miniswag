@@ -3,34 +3,45 @@
 require 'minitest'
 
 module Minitest
-  # Minitest plugin that triggers OpenAPI generation after the test suite.
-  # Always active — generates specs after every green test run.
-  # Set MINISWAG_DRY_RUN=1 to skip generation.
   def self.plugin_miniswag_init(options)
-    return if ENV['MINISWAG_DRY_RUN'] == '1'
+    return unless defined?(Miniswag::Configuration)
+    return if Miniswag.config.dry_run || options[:no_miniswag] || ENV['MINISWAG_DRY_RUN'] == '1'
 
     reporter << Miniswag::Reporter.new(options[:io], options)
   end
 
-  def self.plugin_miniswag_options(opts, _options)
+  def self.plugin_miniswag_options(opts, options)
     opts.on '--no-miniswag', 'Skip OpenAPI spec generation after test run' do
-      ENV['MINISWAG_DRY_RUN'] = '1'
+      options[:no_miniswag] = true
     end
   end
 end
 
 module Miniswag
   class Reporter < Minitest::StatisticsReporter
+    def record(result)
+      super
+      @passed ||= {}
+      @passed[[result.klass, result.name]] = true if result.passed? && !result.skipped?
+    end
+
     def report
       super
-      return if errors > 0 || failures > 0
-      return if Miniswag.registered_test_classes.empty?
-      return unless Miniswag.config.openapi_root && Miniswag.config.openapi_specs&.any?
+      return unless passed?
+      abort 'Miniswag: no API tests ran' if count == skips || Miniswag.registered_test_classes.empty?
+
+      Miniswag.registered_test_classes.each do |klass|
+        klass.miniswag_test_definitions.each do |definition|
+          next if definition.dig(:response, :document) == false
+          next if @passed[[klass.name, definition[:test_name]]]
+
+          abort "Miniswag: incomplete run; missing #{klass.name}##{definition[:test_name]}"
+        end
+      end
 
       puts 'Miniswag: Generating OpenAPI specs...'
       require 'miniswag/openapi_generator'
-      generator = Miniswag::OpenapiGenerator.new
-      generator.generate!
+      Miniswag::OpenapiGenerator.new.generate!
     end
   end
 end

@@ -7,19 +7,7 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        ruby-version: ["3.1", "3.2", "3.3", "3.4", "4.0"]
-    steps:
-      - uses: actions/checkout@v5
-      - name: Set up Ruby ${{ matrix.ruby-version }}
-        uses: ruby/setup-ruby@v1
-        with:
-          ruby-version: ${{ matrix.ruby-version }}
-          bundler-cache: true
-      - name: Run tests
-        run: bundle exec rake test
+    uses: ./.github/workflows/ci.yml
 
   push-miniswag:
     needs: test
@@ -66,7 +54,7 @@ jobs:
         run: |
           export RUBYGEMS_VERSION="${RUBYGEMS_VERSION#v}"
           gem build miniswag-api.gemspec
-          gem push miniswag-api-*.gem || echo "Already published or push failed"
+          gem push miniswag-api-*.gem
 
   push-miniswag-ui:
     needs: test
@@ -93,4 +81,4 @@ jobs:
         run: |
           export RUBYGEMS_VERSION="${RUBYGEMS_VERSION#v}"
           gem build miniswag-ui.gemspec
-          gem push miniswag-ui-*.gem || echo "Already published or push failed"
+          gem push miniswag-ui-*.gem

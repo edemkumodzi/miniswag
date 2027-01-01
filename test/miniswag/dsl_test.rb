@@ -22,31 +22,21 @@ class DSLTest < Minitest::Test
         end
       end
     end
-    definitions = @klass.instance_variable_get(:@_miniswag_test_definitions)
+    definitions = @klass.miniswag_test_definitions
     assert_equal '/blogs', definitions.first[:path_item][:template]
   end
 
   # ── verb methods ──────────────────────────────────────────────────────
 
   def test_verb_sets_operation
-    captured_verb = nil
-    captured_summary = nil
     @klass.path '/blogs' do
       post 'Create blog' do
-        captured_verb = begin
-          metadata[:operation][:verb]
-        rescue StandardError
-          nil
-        end
-        captured_summary = begin
-          metadata[:operation][:summary]
-        rescue StandardError
-          nil
-        end
+        response(201, 'Created') { run_test! }
       end
     end
-    # The verb and summary should be set in the operation context
-    # We verify via the metadata accessor in the block
+    operation = @klass.miniswag_test_definitions.first[:operation]
+    assert_equal :post, operation[:verb]
+    assert_equal 'Create blog', operation[:summary]
   end
 
   # ── operationId, tags, security ───────────────────────────────────────
@@ -58,10 +48,14 @@ class DSLTest < Minitest::Test
         tags 'Blogs'
         security [{ bearer: [] }]
         description 'Lists all blogs'
+        response(200, 'OK') { run_test! }
       end
     end
-    # These methods set values on current_operation inside context stack.
-    # The real test is that they don't raise.
+    operation = @klass.miniswag_test_definitions.first[:operation]
+    assert_equal 'listBlogs', operation[:operationId]
+    assert_equal ['Blogs'], operation[:tags]
+    assert_equal [{ bearer: [] }], operation[:security]
+    assert_equal 'Lists all blogs', operation[:description]
   end
 
   # ── parameter ─────────────────────────────────────────────────────────
@@ -70,18 +64,21 @@ class DSLTest < Minitest::Test
     @klass.path '/blogs' do
       get 'List' do
         parameter name: :q, in: :query, schema: { type: :string }
+        response(200, 'OK') { run_test! }
       end
     end
-    # Should not raise
+    assert_equal :q, @klass.miniswag_test_definitions.first.dig(:operation, :parameters, 0, :name)
   end
 
   def test_parameter_at_path_level
+    attributes = { name: :id, in: 'path', schema: { type: :string } }.freeze
     @klass.path '/blogs/{id}' do
-      parameter name: :id, in: :path, schema: { type: :string }
+      parameter attributes
       get 'Get' do
+        response(200, 'OK') { run_test! }
       end
     end
-    # Path-level parameter should auto-set required: true for :path params
+    assert @klass.miniswag_test_definitions.first.dig(:path_item, :parameters, 0, :required)
   end
 
   # ── response + schema ─────────────────────────────────────────────────
@@ -91,10 +88,21 @@ class DSLTest < Minitest::Test
       get 'List' do
         response '200', 'Success' do
           schema type: :object, properties: { name: { type: :string } }
+          run_test!
         end
       end
     end
-    # Should not raise
+    assert_equal :string, @klass.miniswag_test_definitions.first.dig(:response, :schema, :properties, :name, :type)
+  end
+
+  def test_context_is_restored_and_duplicates_are_rejected
+    assert_raises(RuntimeError) { @klass.path('/oops') { raise 'failed' } }
+    assert_empty @klass.metadata
+    define = proc { get('Fetch') { response(200, 'OK') { run_test! } } }
+    @klass.path('/pets', &define)
+    assert_raises(ArgumentError) { @klass.path('/pets', &define) }
+    assert_equal 1, @klass.miniswag_test_definitions.length
+    assert_empty Class.new(@klass).miniswag_test_definitions
   end
 
   # ── run_test! registers metadata ──────────────────────────────────────
@@ -109,7 +117,7 @@ class DSLTest < Minitest::Test
       end
     end
 
-    definitions = @klass.instance_variable_get(:@_miniswag_test_definitions)
+    definitions = @klass.miniswag_test_definitions
     assert_equal 1, definitions.length
 
     meta = definitions.first
@@ -148,7 +156,7 @@ class DSLTest < Minitest::Test
       end
     end
 
-    definitions = @klass.instance_variable_get(:@_miniswag_test_definitions)
+    definitions = @klass.miniswag_test_definitions
     assert_equal 2, definitions.length
     assert_equal '200', definitions[0][:response][:code]
     assert_equal '401', definitions[1][:response][:code]
@@ -166,26 +174,26 @@ class DSLTest < Minitest::Test
       end
     end
 
-    definitions = @klass.instance_variable_get(:@_miniswag_test_definitions)
+    definitions = @klass.miniswag_test_definitions
     assert_equal 'admin.yaml', definitions.first[:openapi_spec]
   end
 
   # ── metadata access ───────────────────────────────────────────────────
 
   def test_metadata_access_for_custom_extensions
-    captured_metadata = nil
     @klass.path '/blogs' do
       get 'List' do
-        metadata[:operation]['x-public-docs'] = true
-        captured_metadata = metadata
         response '200', 'OK' do
+          metadata[:operation]['x-public-docs'] = true
           run_test!
         end
+        response(404, 'Missing') { run_test! }
       end
     end
 
-    definitions = @klass.instance_variable_get(:@_miniswag_test_definitions)
+    definitions = @klass.miniswag_test_definitions
     assert_equal true, definitions.first[:operation]['x-public-docs']
+    refute definitions.last[:operation].key?('x-public-docs')
   end
 
   # ── registration ──────────────────────────────────────────────────────
@@ -214,7 +222,7 @@ class DSLTest < Minitest::Test
       end
     end
 
-    definitions = @klass.instance_variable_get(:@_miniswag_test_definitions)
+    definitions = @klass.miniswag_test_definitions
     headers = definitions.first[:response][:headers]
     assert headers.key?('X-Rate-Limit')
     assert_equal({ type: :integer }, headers['X-Rate-Limit'][:schema])
@@ -232,7 +240,7 @@ class DSLTest < Minitest::Test
       end
     end
 
-    definitions = @klass.instance_variable_get(:@_miniswag_test_definitions)
+    definitions = @klass.miniswag_test_definitions
     examples = definitions.first[:operation][:request_examples]
     assert_equal 1, examples.length
     assert_equal({ title: 'Hello' }, examples.first[:value])
@@ -250,7 +258,7 @@ class DSLTest < Minitest::Test
       end
     end
 
-    definitions = @klass.instance_variable_get(:@_miniswag_test_definitions)
+    definitions = @klass.miniswag_test_definitions
     examples = definitions.first[:operation][:request_examples]
     assert_equal 2, examples.length
     assert_equal :example_a, examples[0][:name]
@@ -269,7 +277,7 @@ class DSLTest < Minitest::Test
       end
     end
 
-    definitions = @klass.instance_variable_get(:@_miniswag_test_definitions)
+    definitions = @klass.miniswag_test_definitions
     content = definitions.first[:response][:content]
     assert content.key?('application/json')
     assert content['application/json'][:examples].any?
@@ -287,7 +295,7 @@ class DSLTest < Minitest::Test
       end
     end
 
-    definitions = @klass.instance_variable_get(:@_miniswag_test_definitions)
+    definitions = @klass.miniswag_test_definitions
     content = definitions.first[:response][:content]
     assert content['application/json'][:examples].key?(:blog_list)
     assert_equal({ data: [{ id: 1 }] }, content['application/json'][:examples][:blog_list][:value])
@@ -325,7 +333,7 @@ class DSLTest < Minitest::Test
       end
     end
 
-    definitions = @klass.instance_variable_get(:@_miniswag_test_definitions)
+    definitions = @klass.miniswag_test_definitions
     op = definitions.first[:operation]
     assert_equal ['application/json'], op[:consumes]
     assert_equal ['application/json'], op[:produces]
@@ -344,7 +352,7 @@ class DSLTest < Minitest::Test
       end
     end
 
-    definitions = @klass.instance_variable_get(:@_miniswag_test_definitions)
+    definitions = @klass.miniswag_test_definitions
     path_params = definitions.first[:path_item][:parameters]
     assert_equal true, path_params.first[:required]
   end

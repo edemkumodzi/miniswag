@@ -1,5 +1,9 @@
 # frozen_string_literal: true
 
+require 'rack'
+require 'erb'
+require 'active_support/core_ext/erb/util'
+
 module Miniswag
   module Ui
     class Middleware < Rack::Static
@@ -11,11 +15,11 @@ module Miniswag
       def call(env)
         if base_path?(env)
           redirect_uri = "#{env['SCRIPT_NAME'].chomp('/')}/index.html"
-          return [301, { 'Location' => redirect_uri }, []]
+          return [301, { 'location' => redirect_uri }, []]
         end
 
         if index_path?(env)
-          return [200, { 'Content-Type' => 'text/html', 'Content-Security-Policy' => csp },
+          return [200, { 'content-type' => 'text/html', 'content-security-policy' => csp },
                   [render_template]]
         end
 
@@ -33,9 +37,8 @@ module Miniswag
       end
 
       def render_template
-        file = File.new(template_filename)
-        template = ERB.new(file.read)
-        template.result(@config.get_binding)
+        filename = template_filename || raise('Miniswag: no Swagger UI template found')
+        ERB.new(File.read(filename)).result(@config.get_binding)
       end
 
       def template_filename

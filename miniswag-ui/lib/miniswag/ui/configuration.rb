@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'rack'
+require 'active_support/security_utils'
 
 module Miniswag
   module Ui
@@ -9,11 +9,12 @@ module Miniswag
       attr_accessor :basic_auth_enabled, :config_object, :oauth_config_object, :title
 
       def initialize
+        root = (Rails.root if defined?(Rails) && Rails.respond_to?(:root)) || Dir.pwd
         @template_locations = [
           # preferred override location
-          "#{Rack::Directory.new('').root}/swagger/index.erb",
+          "#{root}/swagger/index.erb",
           # backwards compatible override location
-          "#{Rack::Directory.new('').root}/app/views/miniswag/ui/home/index.html.erb",
+          "#{root}/app/views/miniswag/ui/home/index.html.erb",
           # default location
           File.expand_path('index.erb', __dir__)
         ]
@@ -30,7 +31,15 @@ module Miniswag
       end
 
       def basic_auth_credentials(username, password)
-        @config_object[:basic_auth] = { username: username, password: password }
+        @username = username
+        @password = password
+      end
+
+      def authenticate(username, password)
+        return false unless @username && @password && username && password
+
+        ActiveSupport::SecurityUtils.secure_compare(@username, username) &
+          ActiveSupport::SecurityUtils.secure_compare(@password, password)
       end
 
       # rubocop:disable Naming/AccessorMethodName

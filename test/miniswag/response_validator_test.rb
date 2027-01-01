@@ -45,6 +45,27 @@ class ResponseValidatorTest < Minitest::Test
     @validator.validate!(@metadata, valid_response)
   end
 
+  def test_header_type_and_nullable
+    response = valid_response
+    @metadata[:response][:headers]['X-Nullable'] = { type: :string, nullable: true }
+    response.headers['X-Nullable'] = nil
+    @validator.validate!(@metadata, response)
+    response.headers['X-Rate-Limit'] = 'invalid'
+    error = assert_raises(Miniswag::UnexpectedResponse) { @validator.validate!(@metadata, response) }
+    assert_includes error.message, 'X-Rate-Limit'
+  end
+
+  def test_json_string_is_parsed_exactly_once
+    @metadata[:response][:schema] = { type: :string }
+    response = valid_response
+    response.body = '"true"'
+    @validator.validate!(@metadata, response)
+    response.body = 'plain text'
+    assert_raises(Miniswag::UnexpectedResponse) { @validator.validate!(@metadata, response) }
+    response.headers['Content-Type'] = 'text/plain; charset=utf-8'
+    @validator.validate!(@metadata, response)
+  end
+
   # ── Status code ───────────────────────────────────────────────────────
 
   def test_wrong_status_code_raises
