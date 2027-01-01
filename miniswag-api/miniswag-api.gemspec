@@ -26,5 +26,6 @@ Gem::Specification.new do |s|
   s.required_ruby_version = '>= 3.1'
 
   s.add_dependency 'activesupport', '>= 7.0', '< 9.0'
+  s.add_dependency 'rack', '>= 2.2.4'
   s.add_dependency 'railties', '>= 7.0', '< 9.0'
 end
