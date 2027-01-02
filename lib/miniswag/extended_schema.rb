@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'json-schema'
+require 'uri'
 
 module Miniswag
   class ExtendedSchema < JSON::Schema::Draft4

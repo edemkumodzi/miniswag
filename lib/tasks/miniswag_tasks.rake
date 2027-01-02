@@ -1,20 +1,17 @@
 # frozen_string_literal: true
 
+require 'shellwords'
+
 namespace :miniswag do
   desc 'Generate OpenAPI spec files from Minitest integration tests'
   task swaggerize: :environment do
     pattern = ENV.fetch('PATTERN', 'test/integration/**/*_test.rb')
-    additional_opts = ENV.fetch('ADDITIONAL_OPTS', '')
+    files = Dir.glob(pattern)
+    abort "Miniswag: no tests matched #{pattern}" if files.empty?
 
-    # Run minitest with the matching pattern
-    # The miniswag plugin auto-generates specs after a green test run
-    args = [
-      'bin/rails', 'test',
-      *Dir.glob(pattern),
-      additional_opts.presence
-    ].compact
-
-    system(*args) || abort('Miniswag: Test run failed')
+    options = Shellwords.split(ENV.fetch('ADDITIONAL_OPTS', ''))
+    env = { 'MINISWAG_DRY_RUN' => ENV.fetch('MINISWAG_DRY_RUN', '0') }
+    system(env, 'bin/rails', 'test', *files, *options) || abort('Miniswag: Test run failed')
   end
 end
 

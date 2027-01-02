@@ -2,12 +2,11 @@
 
 require 'miniswag/version'
 require 'miniswag/configuration'
-# NOTE: miniswag/test_case is loaded by the Railtie once ActionController has
-# booted. It cannot be required here because action_dispatch/testing/integration
-# depends on the full Rails testing stack and is unavailable outside a Rails app.
 require 'miniswag/railtie' if defined?(Rails::Railtie)
 
 module Miniswag
+  autoload :TestCase, 'miniswag/test_case'
+
   class << self
     def configure
       yield(config)

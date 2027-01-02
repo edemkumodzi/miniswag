@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'active_support/core_ext/enumerable'
+require 'active_support/core_ext/hash/keys'
 require 'active_support/core_ext/hash/slice'
 require 'json-schema'
 require 'json'
@@ -16,14 +17,14 @@ module Miniswag
       openapi_spec = @config.get_openapi_spec(metadata[:openapi_spec])
       validate_code!(metadata, response)
       validate_headers!(metadata, response.headers)
-      validate_body!(metadata, openapi_spec, response.body)
+      validate_body!(metadata, openapi_spec, response)
     end
 
     private
 
     def validate_code!(metadata, response)
       expected = metadata[:response][:code].to_s
-      return unless response.code != expected
+      return if response.code == expected
 
       raise UnexpectedResponse,
             "Expected response code '#{response.code}' to match '#{expected}'\n" \
@@ -32,42 +33,64 @@ module Miniswag
 
     def validate_headers!(metadata, headers)
       header_schemas = metadata[:response][:headers] || {}
-      header_schemas.keys.each do |name|
-        nullable_attribute = header_schemas.dig(name.to_s, :schema, :nullable)
-        required_attribute = header_schemas.dig(name.to_s, :required)
-        is_nullable = nullable_attribute.nil? ? false : nullable_attribute
-        is_required = required_attribute.nil? || required_attribute
+      header_schemas.each do |name, attributes|
+        attributes = attributes.deep_symbolize_keys
+        unless headers.include?(name.to_s)
+          next if attributes[:required] == false
 
-        if !headers.include?(name.to_s) && is_required
           raise UnexpectedResponse, "Expected response header #{name} to be present"
         end
 
-        if headers.include?(name.to_s) && headers[name.to_s].nil? && !is_nullable
+        value = headers[name.to_s]
+        schema = attributes.fetch(:schema, attributes)
+        if value.nil?
+          next if schema[:nullable] || attributes[:nullable]
+
           raise UnexpectedResponse, "Expected response header #{name} to not be null"
         end
+        type = schema[:type].to_s
+        next unless %w[string integer number boolean].include?(type)
+
+        data = type == 'string' ? value.to_s : JSON.parse(value.to_s)
+        errors = JSON::Validator.fully_validate(schema, data, parse_data: false)
+        raise UnexpectedResponse, "Invalid header #{name}: #{errors.join(', ')}" if errors.any?
+      rescue JSON::ParserError
+        raise UnexpectedResponse, "Expected response header #{name} to be #{type}"
       end
     end
 
-    def validate_body!(metadata, openapi_spec, body)
+    def validate_body!(metadata, openapi_spec, response)
       response_schema = metadata[:response][:schema]
       return if response_schema.nil?
 
+      media = response.headers['Content-Type'] || (metadata.dig(:operation, :produces) || openapi_spec[:produces])&.first
+      json = json_media?(media)
+      data = json ? JSON.parse(response.body) : response.body
       schemas = { components: openapi_spec[:components] }
       validation_schema = response_schema
                           .merge('$schema' => 'http://tempuri.org/miniswag/extended_schema')
                           .merge(schemas)
       validation_options = {
+        parse_data: false,
         allPropertiesRequired: metadata.fetch(:openapi_all_properties_required,
                                               @config.openapi_all_properties_required),
         noAdditionalProperties: metadata.fetch(:openapi_no_additional_properties,
                                                @config.openapi_no_additional_properties)
       }
-      errors = JSON::Validator.fully_validate(validation_schema, body, validation_options)
+      errors = JSON::Validator.fully_validate(validation_schema, data, validation_options)
       return unless errors.any?
 
       raise UnexpectedResponse,
             "Expected response body to match schema: #{errors.join("\n")}\n" \
-            "Response body: #{JSON.pretty_generate(JSON.parse(body))}"
+            "Response body: #{json ? JSON.pretty_generate(data) : data.inspect}"
+    rescue JSON::ParserError
+      raise UnexpectedResponse, "Expected valid JSON\nResponse body: #{response.body}"
+    end
+
+    # A response without any declared media type is assumed to be JSON.
+    def json_media?(media)
+      type = media.to_s.partition(';').first.to_s.strip.downcase
+      type.empty? || type.end_with?('/json', '+json')
     end
   end
 

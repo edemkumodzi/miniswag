@@ -6,7 +6,7 @@ Miniswag::Ui.configure do |c|
   # host) to the corresponding endpoint and the second is a title that will be
   # displayed in the document selector.
 
-  c.openapi_endpoint '/api-docs/v1/openapi.yaml', 'API V1 Docs'
+  c.openapi_endpoint '/api-docs/v1/openapi.json', 'API V1 Docs'
 
   # Add Basic Auth in case your API is private
   # c.basic_auth_enabled = true

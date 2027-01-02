@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'rack/auth/basic'
+require 'uri'
 
 module Miniswag
   module Ui
@@ -16,14 +17,19 @@ module Miniswag
       private
 
       def env_matching_path(env)
-        path = base_path(env['PATH_INFO'])
-        Miniswag::Ui.config.config_object[:urls]&.find do |endpoint|
-          base_path(endpoint[:url]) == path
-        end
-      end
+        # Match the mount as routed, before any filesystem path normalization.
+        request = Rack::Request.new(env)
+        mount = request.path_info.split('/').find { |part| !part.empty? }
+        return false unless mount
 
-      def base_path(url)
-        url.downcase.split('/')[1]
+        Array(Miniswag::Ui.config.config_object[:urls]).any? do |endpoint|
+          url = URI.parse(endpoint.fetch(:url))
+          next false if url.host && !url.host.casecmp?(request.host)
+          next false if url.port && url.port != request.port
+
+          segment = url.path.to_s.split('/').find { |part| !part.empty? }
+          segment && mount.casecmp?(segment)
+        end
       end
     end
   end

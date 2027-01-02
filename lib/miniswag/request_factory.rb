@@ -1,13 +1,17 @@
 # frozen_string_literal: true
 
-require 'active_support'
-require 'active_support/core_ext/hash/slice'
-require 'active_support/core_ext/hash/conversions'
+require 'active_support/core_ext/object/to_query'
 require 'json'
-require 'cgi'
+require 'uri'
 
 module Miniswag
   class RequestFactory
+    RACK_HEADERS = {
+      'Accept' => 'HTTP_ACCEPT', 'Content-Type' => 'CONTENT_TYPE',
+      'Authorization' => 'HTTP_AUTHORIZATION', 'Host' => 'HTTP_HOST'
+    }.freeze
+    SEPARATORS = { form: ',', spaceDelimited: '%20', pipeDelimited: '|' }.freeze
+
     attr_accessor :metadata, :params, :headers
 
     def initialize(metadata, params = {}, headers = {}, config = Miniswag.config)
@@ -18,185 +22,135 @@ module Miniswag
     end
 
     def build_request
-      openapi_spec = @config.get_openapi_spec(metadata[:openapi_spec])
-      parameters = expand_parameters(metadata, openapi_spec)
-      {}.tap do |request|
-        add_verb(request, metadata)
-        add_path(request, metadata, openapi_spec, parameters)
-        add_headers(request, metadata, openapi_spec, parameters)
-        add_payload(request, parameters)
-      end
+      spec = @config.get_openapi_spec(metadata[:openapi_spec])
+      operation = metadata.fetch(:operation)
+      groups = parameters(operation, spec).group_by { |p| p[:in].to_s }
+      request = {
+        verb: operation.fetch(:verb),
+        path: build_path(spec, groups),
+        headers: build_headers(operation, spec, groups.fetch('header', []))
+      }
+      content_type = request[:headers]['CONTENT_TYPE']
+      request[:payload] = build_payload(content_type, groups) if content_type
+      request
     end
 
     private
 
-    def expand_parameters(metadata, openapi_spec)
-      operation_params = metadata[:operation][:parameters] || []
-      path_item_params = metadata[:path_item][:parameters] || []
-      security_params = derive_security_params(metadata, openapi_spec)
-      (operation_params + path_item_params + security_params)
-        .map { |p| p['$ref'] ? resolve_parameter(p['$ref'], openapi_spec) : p }
-        .uniq { |p| p[:name] }
-        .reject do |p|
-          p[:required] == false &&
-            !@headers.key?(p[:name].to_s) &&
-            !@params.key?(p[:name].to_s)
-        end
+    def parameters(operation, spec)
+      declared = Array(operation[:parameters]) + Array(metadata.dig(:path_item, :parameters))
+      declared.map! do |param|
+        ref = param['$ref'] || param[:$ref]
+        next param unless ref
+
+        key = ref.delete_prefix('#/components/parameters/').to_sym
+        spec.dig(:components, :parameters, key) || raise(ArgumentError, "Referenced parameter '#{ref}' must be defined")
+      end
+      declared.concat(security_parameters(operation[:security] || spec[:security] || [], spec))
+      declared.uniq { |p| [p[:in].to_s, p[:name].to_s] }
     end
 
-    def derive_security_params(metadata, openapi_spec)
-      requirements = metadata[:operation][:security] || openapi_spec[:security] || []
-      scheme_names = requirements.flat_map(&:keys)
-      schemes = security_version(scheme_names, openapi_spec)
-      schemes.map do |scheme|
-        param = scheme[:type] == :apiKey ? scheme.slice(:name, :in) : { name: 'Authorization', in: :header }
-        param.merge(schema: { type: :string }, required: requirements.one?)
+    def security_parameters(requirements, spec)
+      schemes = spec.dig(:components, :securitySchemes) || {}
+      # Never required: tests for 401 responses deliberately omit credentials.
+      requirements.flat_map(&:keys).filter_map do |name|
+        scheme = schemes[name.to_sym]
+        next unless scheme
+
+        scheme[:type].to_s == 'apiKey' ? scheme.slice(:name, :in) : { name: 'Authorization', in: :header }
       end
     end
 
-    def security_version(scheme_names, openapi_spec)
-      components = openapi_spec[:components] || {}
-      (components[:securitySchemes] || {}).slice(*scheme_names).values
+    def server_path(spec)
+      server = spec.dig(:servers, 0)
+      return '' unless server
+
+      url = server.fetch(:url).gsub(/\{([^}]+)\}/) { server.dig(:variables, Regexp.last_match(1).to_sym, :default) }
+      URI.parse(url).path.delete_suffix('/')
     end
 
-    def resolve_parameter(ref, openapi_spec)
-      key = ref.sub('#/components/parameters/', '').to_sym
-      definitions = (openapi_spec[:components] || {})[:parameters]
-      raise "Referenced parameter '#{ref}' must be defined" unless definitions && definitions[key]
-
-      definitions[key]
-    end
-
-    def add_verb(request, metadata)
-      request[:verb] = metadata[:operation][:verb]
-    end
-
-    def base_path_from_servers(openapi_spec, use_server = :default)
-      return '' if openapi_spec[:servers].nil? || openapi_spec[:servers].empty?
-
-      server = openapi_spec[:servers].first
-      variables = {}
-      server.fetch(:variables, {}).each_pair { |k, v| variables[k] = v[use_server] }
-      base_path = server[:url].gsub(/\{(.*?)\}/) { variables[::Regexp.last_match(1).to_sym] }
-      URI(base_path).path
-    end
-
-    def add_path(request, metadata, openapi_spec, parameters)
-      template = base_path_from_servers(openapi_spec) + metadata[:path_item][:template]
-      request[:path] = template.tap do |path_template|
-        parameters.select { |p| p[:in] == :path }.each do |p|
-          param_value = @params.fetch(p[:name].to_s) do
-            raise ArgumentError, "`#{p[:name]}` parameter key present in path but not provided in params"
-          end
-          path_template.gsub!("{#{p[:name]}}", param_value.to_s)
-        end
-        parameters.select { |p| p[:in] == :query && @params.key?(p[:name].to_s) }.each_with_index do |p, i|
-          path_template.concat(i.zero? ? '?' : '&')
-          path_template.concat(build_query_string_part(p, @params.fetch(p[:name].to_s), openapi_spec))
-        end
+    def build_path(spec, groups)
+      path = server_path(spec) + metadata.dig(:path_item, :template)
+      groups.fetch('path', []).each do |param|
+        name = param[:name].to_s
+        value = params.fetch(name) { raise ArgumentError, "`#{name}` parameter key present in path but not provided in params" }
+        path.gsub!("{#{name}}", URI.encode_www_form_component(value.to_s).gsub('+', '%20'))
       end
+      query = groups.fetch('query', []).filter_map do |param|
+        name = param[:name].to_s
+        next query_part(param, name, params[name]) if params.key?(name)
+
+        # Error responses may be testing the omission itself.
+        raise MissingParameterError, name if param[:required] && success_expected?
+      end
+      query.empty? ? path : "#{path}?#{query.join('&')}"
     end
 
-    def build_query_string_part(param, value, _openapi_spec)
-      name = param[:name]
-      escaped_name = CGI.escape(name.to_s)
-      return unless param[:schema]
+    def success_expected?
+      metadata.dig(:response, :code).to_s.start_with?('2')
+    end
 
+    def query_part(param, name, value)
       style = param[:style]&.to_sym || :form
-      explode = param[:explode].nil? || param[:explode]
-      type = param.dig(:schema, :type)&.to_sym
-      case type
+      explode = param.fetch(:explode, style == :form)
+      case (param.dig(:schema, :type) || param[:type])&.to_sym
       when :object
-        case style
-        when :deepObject then { name => value }.to_query
-        when :form
-          return value.to_query if explode
+        return { name => value }.to_query if style == :deepObject
+        raise ArgumentError, "Unsupported object query style #{style}" unless style == :form
+        return value.to_query if explode
 
-          "#{escaped_name}=" + value.to_a.flatten.map { |v| CGI.escape(v.to_s) }.join(',')
-        end
+        separator = ','
       when :array
-        case explode
-        when true
-          value.to_a.flatten.map { |v| "#{escaped_name}=#{CGI.escape(v.to_s)}" }.join('&')
-        else
-          separator = case style
-                      when :form then ','
-                      when :spaceDelimited then '%20'
-                      when :pipeDelimited then '|'
-                      end
-          "#{escaped_name}=" + value.to_a.flatten.map { |v| CGI.escape(v.to_s) }.join(separator)
-        end
+        separator = SEPARATORS.fetch(style) { raise ArgumentError, "Unsupported array query style #{style}" }
+        return URI.encode_www_form(name => value) if explode
       else
-        "#{escaped_name}=#{CGI.escape(value.to_s)}"
+        return URI.encode_www_form(name => value.to_s)
       end
+      items = value.to_a.flatten.map { |item| URI.encode_www_form_component(item.to_s) }
+      "#{URI.encode_www_form_component(name)}=#{items.join(separator)}"
     end
 
-    def add_headers(request, metadata, openapi_spec, parameters)
-      tuples = parameters
-               .select { |p| p[:in] == :header }
-               .map { |p| [p[:name], @params.fetch(p[:name].to_s, @headers.fetch(p[:name].to_s, '')).to_s] }
+    def build_headers(operation, spec, declared)
+      result = {}
+      declared.each do |param|
+        name = param[:name].to_s
+        value = params.fetch(name) { headers[name] }
+        if value.nil?
+          raise ArgumentError, "Missing required header #{name}" if param[:required]
 
-      produces = metadata[:operation][:produces] || openapi_spec[:produces]
-      if produces
-        accept = @headers.fetch('Accept', produces.first)
-        tuples << ['Accept', accept]
+          next
+        end
+        result[RACK_HEADERS.fetch(name, name)] = value.to_s
       end
-
-      consumes = metadata[:operation][:consumes] || openapi_spec[:consumes]
-      if consumes
-        content_type = @headers.fetch('Content-Type', consumes.first)
-        tuples << ['Content-Type', content_type]
-      end
-
-      host = metadata[:operation][:host] || openapi_spec[:host]
-      tuples << ['Host', host] if host.present?
-
-      rack_formatted_tuples = tuples.map do |pair|
-        [
-          case pair[0]
-          when 'Accept' then 'HTTP_ACCEPT'
-          when 'Content-Type' then 'CONTENT_TYPE'
-          when 'Authorization' then 'HTTP_AUTHORIZATION'
-          when 'Host' then 'HTTP_HOST'
-          else pair[0]
-          end,
-          pair[1]
-        ]
-      end
-      request[:headers] = Hash[rack_formatted_tuples]
+      produces = operation[:produces] || spec[:produces]
+      consumes = operation[:consumes] || spec[:consumes]
+      host = operation[:host] || spec[:host]
+      result['HTTP_ACCEPT'] = headers.fetch('Accept', produces.first) if produces
+      result['CONTENT_TYPE'] = headers.fetch('Content-Type', consumes.first) if consumes
+      result['HTTP_HOST'] = host if host
+      result
     end
 
-    def add_payload(request, parameters)
-      content_type = request[:headers]['CONTENT_TYPE']
-      return if content_type.nil?
+    def build_payload(content_type, groups)
+      media = content_type.partition(';').first.strip.downcase
+      if %w[application/x-www-form-urlencoded multipart/form-data].include?(media)
+        return groups.fetch('formData', []).each_with_object({}) do |param, form|
+          name = param[:name]
+          next if param[:required] == false && !params.key?(name.to_s)
 
-      request[:payload] = if ['application/x-www-form-urlencoded', 'multipart/form-data'].include?(content_type)
-                            build_form_payload(parameters)
-                          elsif %r{\Aapplication/([0-9A-Za-z._-]+\+json\z|json\z)}.match?(content_type)
-                            build_json_payload(parameters)
-                          else
-                            build_raw_payload(parameters)
-                          end
-    end
-
-    def build_form_payload(parameters)
-      tuples = parameters
-               .select { |p| p[:in] == :formData }
-               .map { |p| [p[:name], @params.fetch(p[:name].to_s)] }
-      Hash[tuples]
-    end
-
-    def build_raw_payload(parameters)
-      body_param = parameters.find { |p| p[:in] == :body }
-      return nil unless body_param
-
-      @params.fetch(body_param[:name].to_s) do
-        raise MissingParameterError, body_param[:name]
+          form[name] = params.fetch(name.to_s) { raise MissingParameterError, name }
+        end
       end
-    end
 
-    def build_json_payload(parameters)
-      build_raw_payload(parameters)&.to_json
+      body = groups.dig('body', 0)
+      return unless body
+
+      value = params.fetch(body[:name].to_s) do
+        return if body[:required] == false
+
+        raise MissingParameterError, body[:name]
+      end
+      media == 'application/json' || media.end_with?('+json') ? value.to_json : value
     end
   end
 
@@ -205,13 +159,7 @@ module Miniswag
 
     def initialize(body_param)
       @body_param = body_param
-    end
-
-    def message
-      <<~MSG
-        Missing parameter '#{body_param}'
-        Please check your test. Ensure you provide the parameter in a `params` block.
-      MSG
+      super("Missing parameter '#{body_param}'. Provide it in a `params` block.")
     end
   end
 end

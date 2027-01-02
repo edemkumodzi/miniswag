@@ -45,6 +45,27 @@ class ResponseValidatorTest < Minitest::Test
     @validator.validate!(@metadata, valid_response)
   end
 
+  def test_header_type_and_nullable
+    response = valid_response
+    @metadata[:response][:headers]['X-Nullable'] = { type: :string, nullable: true }
+    response.headers['X-Nullable'] = nil
+    @validator.validate!(@metadata, response)
+    response.headers['X-Rate-Limit'] = 'invalid'
+    error = assert_raises(Miniswag::UnexpectedResponse) { @validator.validate!(@metadata, response) }
+    assert_includes error.message, 'X-Rate-Limit'
+  end
+
+  def test_json_string_is_parsed_exactly_once
+    @metadata[:response][:schema] = { type: :string }
+    response = valid_response
+    response.body = '"true"'
+    @validator.validate!(@metadata, response)
+    response.body = 'plain text'
+    assert_raises(Miniswag::UnexpectedResponse) { @validator.validate!(@metadata, response) }
+    response.headers['Content-Type'] = 'text/plain; charset=utf-8'
+    @validator.validate!(@metadata, response)
+  end
+
   # ── Status code ───────────────────────────────────────────────────────
 
   def test_wrong_status_code_raises
@@ -292,5 +313,40 @@ class ResponseValidatorTest < Minitest::Test
     response = valid_response
     response.body = '{"text":"hello","number":3,"extra":"val"}'
     assert_raises(Miniswag::UnexpectedResponse) { @validator.validate!(@metadata, response) }
+  end
+
+  def test_header_definitions_accept_string_keys
+    headers = { 'X-Count' => { 'schema' => { 'type' => 'integer', 'nullable' => true } },
+                'X-Absent' => { 'required' => false, 'schema' => { 'type' => 'string' } } }
+    @metadata[:response] = { code: 200, headers: headers }
+    response = MockResponse.new(code: '200', headers: { 'X-Count' => '3' }, body: '')
+    @validator.validate!(@metadata, response)
+    response.headers['X-Count'] = nil
+    @validator.validate!(@metadata, response)
+    response.headers['X-Count'] = 'abc'
+    assert_raises(Miniswag::UnexpectedResponse) { @validator.validate!(@metadata, response) }
+  end
+
+  # ── Media types ────────────────────────────────────────────────────────
+
+  def test_non_json_bodies_are_validated_as_strings
+    @metadata[:response] = { code: 200, schema: { type: :string, format: :binary } }
+    { 'application/pdf' => "%PDF-1.4\n\xFF".b, 'text/csv; charset=utf-8' => "a,b\n1,2" }.each do |type, body|
+      response = MockResponse.new(code: '200', headers: { 'Content-Type' => type }, body: body)
+      @validator.validate!(@metadata, response)
+      @metadata[:response][:schema] = { type: :object }
+      assert_raises(Miniswag::UnexpectedResponse) { @validator.validate!(@metadata, response) }
+      @metadata[:response][:schema] = { type: :string }
+    end
+  end
+
+  def test_json_suffix_bodies_are_parsed
+    @metadata[:response] = { code: 200, schema: { type: :object } }
+    ['application/problem+json; charset=utf-8', 'model/gltf+json'].each do |type|
+      response = MockResponse.new(code: '200', headers: { 'Content-Type' => type }, body: '{}')
+      @validator.validate!(@metadata, response)
+      response.body = '<html>'
+      assert_raises(Miniswag::UnexpectedResponse) { @validator.validate!(@metadata, response) }
+    end
   end
 end

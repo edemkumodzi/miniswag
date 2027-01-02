@@ -41,22 +41,30 @@ rails generate miniswag:ui:install     # creates config/initializers/miniswag_ui
 Edit `test/openapi_helper.rb`:
 
 ```ruby
+require "test_helper"
 require "miniswag"
 
 Miniswag.configure do |config|
-  config.openapi_root = Rails.root.join("docs/api").to_s
+  config.openapi_root = Rails.root.join("openapi").to_s
 
   config.openapi_specs = {
-    "v1.yaml" => {
+    "v1/openapi.json" => {
       openapi: "3.0.1",
       info: { title: "My API", version: "v1" },
-      servers: [{ url: "https://api.example.com" }]
+      servers: [{ url: "https://api.example.com" }],
+      components: {
+        schemas: {
+          Pet: { type: :object, properties: { name: { type: :string }, age: { type: :integer } } }
+        }
+      }
     }
   }
 end
 ```
 
 ### 2. Write a test
+
+Save this example as `test/integration/pets_test.rb` and adapt it to your routes.
 
 ```ruby
 require "openapi_helper"
@@ -108,7 +116,14 @@ end
 rake miniswag:swaggerize
 ```
 
-This runs your tests and writes the resulting OpenAPI files to `openapi_root`.
+This runs `test/integration/**/*_test.rb` and writes the resulting OpenAPI files to `openapi_root`.
+The default UI at `/api-docs` reads `/api-docs/v1/openapi.json`.
+
+Ordinary test runs validate responses without writing files. To generate with a
+custom test command, set `MINISWAG_DRY_RUN=0`. `MINISWAG_DRY_RUN=1` disables writes.
+Generation requires every loaded, documented test to pass. Specs with no documented
+definitions are left untouched. If you override `PATTERN`, include **all** test files
+for each targeted spec: Miniswag cannot detect definitions in files it never loads.
 
 ## DSL Reference
 
@@ -139,7 +154,9 @@ parameter name: "X-Request-Id", in: :header, type: :string
 parameter name: :body, in: :body, schema: { type: :object, properties: { ... } }
 ```
 
-Path parameters are automatically marked `required: true`.
+Path parameters are automatically marked `required: true`. A query parameter declared with
+`required: true` must be provided by tests expecting a 2xx response; tests for other responses
+may omit it.
 
 ### Providing parameter values
 
@@ -187,6 +204,12 @@ end
 
 ### Response schema & headers
 
+For JSON responses, the body must be valid JSON, including the quotes around a JSON
+string. Bodies with any other media type, such as `text/plain`, `text/csv` or
+`application/pdf`, are validated as strings. Without `produces`, the schema is documented
+under the media types of the response's examples or configured content, or `application/json` if there are none. Header validation supports
+presence, nullability and scalar schemas (`string`, `integer`, `number`, `boolean`).
+
 ```ruby
 response 200, "success" do
   schema type: :object, properties: { id: { type: :integer } }
@@ -207,10 +230,9 @@ end
 ### Metadata (custom extensions)
 
 ```ruby
-response 200, "success" do
-  metadata[:operation] ||= {}
+get "List resources" do
   metadata[:operation]["x-public-docs"] = true
-  run_test!
+  response(200, "success") { run_test! }
 end
 ```
 
@@ -236,11 +258,12 @@ Miniswag.configure do |config|
   # Required — spec definitions (supports multiple files)
   config.openapi_specs = { "v1.yaml" => { openapi: "3.0.1", info: { ... } } }
 
-  # Optional — output format (:json or :yaml, default :yaml)
+  # Optional — output format (:json or :yaml, default :json)
   config.openapi_format = :yaml
 
   # Optional — strict schema validation (rejects additional properties)
-  config.openapi_strict_schema_validation = false
+  config.openapi_no_additional_properties = false
+  config.openapi_all_properties_required = false
 end
 ```
 
@@ -248,7 +271,7 @@ end
 
 - Ruby >= 3.1
 - Rails >= 7.0, < 9.0
-- Minitest ~> 5.0
+- Minitest >= 5.0, < 7.0
 
 ## License
 

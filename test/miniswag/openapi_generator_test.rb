@@ -158,11 +158,34 @@ class OpenapiGeneratorTest < Minitest::Test
     generator.generate!
 
     file_path = File.join(@tmpdir, 'v1/openapi.json')
-    doc = JSON.parse(File.read(file_path))
-    assert_equal({}, doc['paths'])
+    refute File.exist?(file_path)
   end
 
   # ── formData parameter → requestBody ──────────────────────────────────
+
+  def test_form_fields_compose_with_configured_reference
+    mime = 'multipart/form-data'
+    ref = { '$ref' => '#/components/schemas/Base' }
+    @config.openapi_specs = {
+      'upload.json' => {
+        openapi: '3.0.1', components: { schemas: { Base: { type: :object } } },
+        paths: { '/upload' => { post: { requestBody: { content: { mime => { schema: ref } } } } } }
+      }
+    }
+    params = [{ name: :title, in: :formData, type: :string, required: true },
+              { name: :file, in: :formData, type: :file }]
+    register_test_class_with_definitions([{
+      path_item: { template: '/upload' }, operation: { verb: :post, consumes: [mime], parameters: params },
+      response: { code: 201, description: 'Created' }
+    }])
+    Miniswag::OpenapiGenerator.new.generate!
+    doc = JSON.parse(File.read(File.join(@tmpdir, 'upload.json')))
+    schema = doc.dig('paths', '/upload', 'post', 'requestBody', 'content', mime, 'schema')
+    assert_equal ['allOf'], schema.keys
+    assert_equal [ref, { 'type' => 'object', 'required' => ['title'], 'properties' => {
+      'title' => { 'type' => 'string' }, 'file' => { 'type' => 'string', 'format' => 'binary' }
+    } }], schema['allOf']
+  end
 
   def test_form_data_parameters_become_request_body
     register_test_class_with_definitions([
@@ -233,6 +256,9 @@ class OpenapiGeneratorTest < Minitest::Test
   # ── Targeted openapi_spec ─────────────────────────────────────────────
 
   def test_targeted_openapi_spec
+    v1_path = File.join(@tmpdir, 'v1/openapi.json')
+    FileUtils.mkdir_p(File.dirname(v1_path))
+    File.write(v1_path, 'existing documentation')
     @config.openapi_specs['admin.json'] = {
       openapi: '3.0.1',
       info: { title: 'Admin API', version: 'v1' },
@@ -256,10 +282,98 @@ class OpenapiGeneratorTest < Minitest::Test
     admin_doc = JSON.parse(File.read(admin_path))
     assert admin_doc['paths'].key?('/admin/users')
 
-    # v1/openapi.json should NOT have it
-    v1_path = File.join(@tmpdir, 'v1/openapi.json')
-    v1_doc = JSON.parse(File.read(v1_path))
-    refute v1_doc['paths'].key?('/admin/users')
+    assert_equal 'existing documentation', File.read(v1_path)
+  end
+
+  def test_repeated_generation_merges_content_and_preserves_inputs
+    @config.openapi_specs = {
+      'pets.json' => {
+        'openapi' => '3.0.1', 'produces' => ['application/json'], 'consumes' => ['application/json'],
+        'paths' => { '/pets' => { 'get' => { 'responses' => {
+          '200' => { 'content' => { 'application/json' => { 'example' => 'dog' } } }
+        } } } }
+      }
+    }
+    definitions = [{
+      path_item: { template: '/pets', parameters: [{ name: :q, in: :query, type: :string, enum: %w[cat dog] }] },
+      operation: { verb: :get }, response: { code: 200, description: 'ok', schema: { type: :string } }
+    }]
+    register_test_class_with_definitions(definitions)
+    inputs = [@config.openapi_specs, definitions].deep_dup
+    generator = Miniswag::OpenapiGenerator.new
+    outputs = Array.new(2) do
+      generator.generate!
+      File.read(File.join(@tmpdir, 'pets.json'))
+    end
+    assert_equal inputs, [@config.openapi_specs, definitions]
+    assert_equal outputs.first, outputs.last
+    assert_equal 1, outputs.first.scan('"application/json"').size
+    doc = JSON.parse(outputs.first)
+    assert_empty doc.keys & %w[produces consumes]
+    path = doc.fetch('paths').fetch('/pets')
+    assert_equal %w[cat dog], path.dig('parameters', 0, 'schema', 'enum')
+    media = path.dig('get', 'responses', '200', 'content', 'application/json')
+    assert_equal 'dog', media['example']
+    assert_equal 'string', media.dig('schema', 'type')
+  end
+
+  def test_invalid_second_spec_leaves_first_intact
+    @config.openapi_specs = { 'one.json' => { openapi: '3.0' }, 'two.json' => { openapi: '3.0' } }
+    path = File.join(@tmpdir, 'one.json')
+    File.write(path, 'previous')
+    register_test_class_with_definitions(%w[one.json two.json].map do |name|
+      { openapi_spec: name, path_item: { template: '/pets' },
+        operation: { verb: :post, consumes: name == 'one.json' ? ['application/json'] : [],
+                     parameters: [{ name: :body, in: :body, schema: { type: :object } }] },
+        response: { code: 200 } }
+    end)
+    assert_raises(Miniswag::ConfigurationError) { Miniswag::OpenapiGenerator.new.generate! }
+    assert_equal 'previous', File.read(path)
+  end
+
+  def test_response_schema_without_produces
+    register_test_class_with_definitions(
+      { '/json' => nil, '/xml' => { 'application/xml' => { examples: { one: { value: '<a/>' } } } } }.map do |path, content|
+        { path_item: { template: path }, operation: { verb: :get },
+          response: { code: 200, description: 'ok', schema: { type: :string }, content: content }.compact }
+      end
+    )
+    Miniswag::OpenapiGenerator.new.generate!
+    paths = JSON.parse(File.read(File.join(@tmpdir, 'v1/openapi.json')))['paths']
+    { '/json' => 'application/json', '/xml' => 'application/xml' }.each do |path, mime|
+      content = paths.dig(path, 'get', 'responses', '200', 'content')
+      assert_equal [mime], content.keys
+      assert_equal({ 'type' => 'string' }, content.dig(mime, 'schema'))
+    end
+  end
+
+  def test_response_schema_without_produces_uses_configured_media_types
+    @config.openapi_specs = { 'v1/openapi.json' => { openapi: '3.0.1', paths: { '/pets' => { get: { responses: {
+      '200' => { content: { 'application/xml' => { example: '<a/>' } } }
+    } } } } } }
+    register_test_class_with_definitions([{ path_item: { template: '/pets' }, operation: { verb: :get },
+                                            response: { code: 200, description: 'ok', schema: { type: :string } } }])
+    Miniswag::OpenapiGenerator.new.generate!
+    doc = JSON.parse(File.read(File.join(@tmpdir, 'v1/openapi.json')))
+    content = doc.dig('paths', '/pets', 'get', 'responses', '200', 'content')
+    assert_equal({ 'application/xml' => { 'example' => '<a/>', 'schema' => { 'type' => 'string' } } }, content)
+  end
+
+  def test_shorthand_schema_fields_move_under_schema
+    register_test_class_with_definitions([{
+      path_item: { template: '/pets' }, response: { code: 200, description: 'ok' },
+      operation: { verb: :get, parameters: [
+        { name: :ids, in: :query, description: 'IDs', example: [1], type: :array, items: { type: :integer }, maxItems: 5 },
+        { name: :page, in: :query, type: :integer, minimum: 1, default: 1 }
+      ] }
+    }])
+    Miniswag::OpenapiGenerator.new.generate!
+    doc = JSON.parse(File.read(File.join(@tmpdir, 'v1/openapi.json')))
+    ids, page = doc.dig('paths', '/pets', 'get', 'parameters')
+    assert_equal({ 'type' => 'array', 'items' => { 'type' => 'integer' }, 'maxItems' => 5 }, ids.delete('schema'))
+    assert_equal({ 'name' => 'ids', 'in' => 'query', 'description' => 'IDs', 'example' => [1] }, ids)
+    assert_equal({ 'type' => 'integer', 'default' => 1, 'minimum' => 1 }, page['schema'])
+    assert_equal %w[in name schema], page.keys.sort
   end
 
   # ── Enum parameters ────────────────────────────────────────────────────

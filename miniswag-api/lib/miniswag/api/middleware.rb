@@ -13,42 +13,34 @@ module Miniswag
       end
 
       def call(env)
-        path = env['PATH_INFO']
-        # Sanitize the filename for directory traversal by expanding, and ensuring
-        # it starts with the root directory.
-        openapi_root = @config.resolve_openapi_root(env)
-        filename = File.expand_path(File.join(openapi_root, path))
-        return @app.call(env) unless filename.start_with?(openapi_root.to_s)
+        return @app.call(env) unless env['REQUEST_METHOD'] == 'GET'
 
-        if env['REQUEST_METHOD'] == 'GET' && File.file?(filename)
-          openapi = parse_file(filename)
-          @config.openapi_filter&.call(openapi, env)
-          mime = Rack::Mime.mime_type(::File.extname(path), 'text/plain')
-          headers = { 'Content-Type' => mime }.merge(@config.openapi_headers || {})
-          body = unload_openapi(filename, openapi)
+        filename = spec_file(@config.resolve_openapi_root(env), env['PATH_INFO'])
+        return @app.call(env) unless filename
 
-          return [200, headers, [body]]
+        yaml = filename.match?(/\.ya?ml\z/i)
+        begin
+          data = File.read(filename)
+          openapi = yaml ? YAML.safe_load(data) : JSON.parse(data)
+        rescue JSON::ParserError, Psych::Exception
+          return [500, { 'content-type' => 'text/plain' }, ['Invalid OpenAPI document']]
         end
-
-        @app.call(env)
+        @config.openapi_filter&.call(openapi, env)
+        mime = Rack::Mime.mime_type(File.extname(filename), 'text/plain')
+        headers = { 'content-type' => mime }.merge((@config.openapi_headers || {}).transform_keys(&:downcase))
+        [200, headers, [yaml ? YAML.dump(openapi) : JSON.dump(openapi)]]
       end
 
       private
 
-      def parse_file(filename)
-        if /\.ya?ml$/.match?(filename)
-          YAML.safe_load(File.read(filename))
-        else
-          JSON.parse(File.read(filename))
-        end
-      end
+      def spec_file(root, path)
+        return if root.to_s.empty? || path.split('/').include?('..')
 
-      def unload_openapi(filename, openapi)
-        if /\.ya?ml$/.match?(filename)
-          YAML.dump(openapi)
-        else
-          JSON.dump(openapi)
-        end
+        root = File.realpath(root)
+        file = File.realpath(File.join(root, path))
+        file if file.start_with?(File.join(root, '')) && File.file?(file)
+      rescue Errno::ENOENT, Errno::ENOTDIR, Errno::ELOOP
+        nil
       end
     end
   end

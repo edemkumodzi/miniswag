@@ -5,23 +5,21 @@ require 'miniswag/dsl'
 require 'miniswag/request_factory'
 require 'miniswag/response_validator'
 
+# Minitest 6 requires explicit plugin loading.
+Minitest.load :miniswag if Minitest::VERSION.to_i >= 6 && !Minitest.extensions.include?('miniswag')
+
 module Miniswag
   class TestCase < ActionDispatch::IntegrationTest
     extend DSL
 
-    class << self
-      # Returns all test definitions registered via run_test! for OpenAPI generation
-      def miniswag_test_definitions
-        @_miniswag_test_definitions || []
-      end
+    private
 
-      # Ensure subclasses get their own context stack and definitions
-      def inherited(subclass)
-        super
-        subclass.instance_variable_set(:@_miniswag_context_stack, [])
-        subclass.instance_variable_set(:@_miniswag_test_definitions, [])
-        subclass.instance_variable_set(:@_miniswag_openapi_spec_name, nil)
-      end
+    def execute_miniswag_request(definition, values)
+      values = @_miniswag_params.merge(values) if @_miniswag_params.is_a?(Hash)
+      request = RequestFactory.new(definition, values).build_request
+      send(request[:verb], request[:path], params: request[:payload], headers: request[:headers])
+      ResponseValidator.new.validate!(definition, response)
+      assert_equal definition[:response][:code].to_s, response.code
     end
   end
 end
