@@ -154,7 +154,9 @@ parameter name: "X-Request-Id", in: :header, type: :string
 parameter name: :body, in: :body, schema: { type: :object, properties: { ... } }
 ```
 
-Path parameters are automatically marked `required: true`.
+Path parameters are automatically marked `required: true`. A query parameter declared with
+`required: true` must be provided by tests expecting a 2xx response; tests for other responses
+may omit it.
 
 ### Providing parameter values
 

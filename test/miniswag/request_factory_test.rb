@@ -113,6 +113,21 @@ class RequestFactoryTest < Minitest::Test
     assert_equal '/blogs?q1=foo&q2=bar', request[:path]
   end
 
+  def test_missing_required_query_parameter_raises_only_when_success_is_expected
+    @metadata[:operation][:parameters] = [{ name: :q, in: :query, required: true, schema: { type: :string } }]
+
+    [200, '201'].each do |code|
+      @metadata[:response] = { code: code }
+      error = assert_raises(Miniswag::MissingParameterError) { build_request }
+      assert_match(/'q'/, error.message)
+      assert_equal '/blogs?q=a', build_request(q: 'a')[:path]
+    end
+    [400, '422', 'default'].each do |code|
+      @metadata[:response] = { code: code }
+      assert_equal '/blogs', build_request[:path]
+    end
+  end
+
   def test_query_parameters_boolean_false
     @metadata[:operation][:parameters] = [
       { name: 'active', in: :query, schema: { type: :boolean } }

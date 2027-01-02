@@ -14,6 +14,9 @@
   Shorthand schema fields such as `items` and `minimum` are documented under `schema`.
 - Omit credentials that a test does not provide, so 401 responses can be tested.
   Headers declared with `required: true` must still be provided.
+- Raise when a test expecting a 2xx response omits a required query parameter.
+  Tests for other responses, such as 400 or 422, may still omit it.
+- Raise a clear error when a response `schema` is not a Hash.
 - Encode path values, distinguish parameter locations and validate JSON bodies
   and scalar response headers. Non-JSON bodies are validated as strings.
 - Keep Basic Auth credentials out of Swagger UI's HTML. Rotate credentials

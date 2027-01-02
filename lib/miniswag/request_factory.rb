@@ -78,9 +78,16 @@ module Miniswag
       end
       query = groups.fetch('query', []).filter_map do |param|
         name = param[:name].to_s
-        query_part(param, name, params[name]) if params.key?(name)
+        next query_part(param, name, params[name]) if params.key?(name)
+
+        # Error responses may be testing the omission itself.
+        raise MissingParameterError, name if param[:required] && success_expected?
       end
       query.empty? ? path : "#{path}?#{query.join('&')}"
+    end
+
+    def success_expected?
+      metadata.dig(:response, :code).to_s.start_with?('2')
     end
 
     def query_part(param, name, value)

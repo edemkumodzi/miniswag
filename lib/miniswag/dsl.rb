@@ -52,6 +52,10 @@ module Miniswag
     end
 
     def schema(value)
+      unless value.nil? || value.is_a?(Hash)
+        raise ArgumentError, "Response schema must be a Hash, got #{value.inspect}. Omit `schema` for responses without a body"
+      end
+
       metadata.fetch(:response)[:schema] = value
     end
 

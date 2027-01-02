@@ -81,6 +81,15 @@ class DSLTest < Minitest::Test
     assert @klass.miniswag_test_definitions.first.dig(:path_item, :parameters, 0, :required)
   end
 
+  def test_non_hash_response_schema_raises
+    [false, true, 'object'].each do |value|
+      error = assert_raises(ArgumentError) do
+        @klass.path('/blogs') { get('List') { response(200, 'ok') { schema value } } }
+      end
+      assert_match(/Response schema must be a Hash, got #{Regexp.escape(value.inspect)}/, error.message)
+    end
+  end
+
   # ── response + schema ─────────────────────────────────────────────────
 
   def test_response_and_schema
